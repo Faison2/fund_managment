@@ -85,7 +85,7 @@ class _MarketWatchApi {
 // BUY API
 // ─────────────────────────────────────────────────────────────────────────────
 class _BuyApi {
-  static const _url = 'https://portalprod.tsl.co.tz/DSEAPI/Home/BuyShares';
+  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/BuyShares';
 
   static Future<Map<String, dynamic>> buyShares({
     required String securityReference,
@@ -640,7 +640,7 @@ class _PriceInput extends StatelessWidget {
       decoration: InputDecoration(
         hintText: 'e.g. 1000.00',
         hintStyle: TextStyle(color: _C.grey, fontSize: 14),
-        prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
+       // prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
         border: InputBorder.none,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         suffixText: 'TZS',

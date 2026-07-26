@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:tsl/constants/secure_storage.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THEME TOKENS
@@ -31,8 +32,7 @@ enum TradeType { buy, sell }
 // ─────────────────────────────────────────────────────────────────────────────
 class _TradeApi {
   static const _buyUrl  = 'https://portaluat.tsl.co.tz/DSEAPI/Home/BuyShares';
-  static const _sellUrl = 'https://portaluat.tsl.co.tz/DSEAPI//Home/SellShares';
-  static const _nida    = '19931109111010000522';
+  static const _sellUrl = 'https://portaluat.tsl.co.tz/DSEAPI/Home/SellShares';
 
   static Future<Map<String, dynamic>> execute({
     required TradeType type,
@@ -40,6 +40,9 @@ class _TradeApi {
     required double    price,
     required int       shares,
   }) async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
     final url    = type == TradeType.buy ? _buyUrl : _sellUrl;
     final client = HttpClient();
     client.badCertificateCallback =
@@ -54,7 +57,7 @@ class _TradeApi {
         ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
 
       request.write(jsonEncode({
-        'nidaNumber':        _nida,
+        'nidaNumber':        nida,
         'price':             price,
         'securityReference': securityReference,
         'shares':            shares,

@@ -110,9 +110,9 @@ class _SplashScreenState extends State<SplashScreen>
           gradient: LinearGradient(
             begin: Alignment.topLeft, end: Alignment.bottomRight,
             colors: [
-              Color(0xFF7FFFD4),
-              Color(0xFF98FB98),
-              Color(0xFFAFEEEE),
+              Color(0xFF329AD6),
+              Color(0xFF00A79D),
+              Color(0xFFFFFFFF),
             ],
           ),
         ),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:tsl/constants/secure_storage.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THEME TOKENS
@@ -46,10 +47,12 @@ class _Security {
 // MARKET WATCH API
 // ─────────────────────────────────────────────────────────────────────────────
 class _MarketWatchApi {
-  static const _url  = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
-  static const _nida = '19931109111010000522';
+  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
 
   static Future<List<_Security>> fetch() async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
     final client = HttpClient();
     client.badCertificateCallback =
         (X509Certificate cert, String host, int port) => true;
@@ -61,7 +64,7 @@ class _MarketWatchApi {
         ..set('Accept',       'application/json')
         ..set('Content-Type', 'application/json')
         ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
-      request.write(jsonEncode({'nidaNumber': _nida, 'signature': ''}));
+      request.write(jsonEncode({'nidaNumber': nida, 'signature': ''}));
 
       final response = await request.close();
       final body     = await response.transform(utf8.decoder).join();
@@ -86,14 +89,16 @@ class _MarketWatchApi {
 // SELL API
 // ─────────────────────────────────────────────────────────────────────────────
 class _SellApi {
-  static const _url  = 'https://portalprod.tsl.co.tz/DSEAPI//Home/SellShares';
-  static const _nida = '19931109111010000522';
+  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/SellShares';
 
   static Future<Map<String, dynamic>> sellShares({
     required String securityReference,
     required double price,
     required int    shares,
   }) async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
     final client = HttpClient();
     client.badCertificateCallback =
         (X509Certificate cert, String host, int port) => true;
@@ -107,7 +112,7 @@ class _SellApi {
         ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
 
       request.write(jsonEncode({
-        'nidaNumber':        _nida,
+        'nidaNumber':        nida,
         'price':             price,
         'securityReference': securityReference, // ← sends securityRef UUID
         'shares':            shares,
@@ -668,7 +673,7 @@ class _PriceInput extends StatelessWidget {
       decoration: InputDecoration(
         hintText: 'e.g. 1000.00',
         hintStyle: const TextStyle(color: _C.txtHint, fontSize: 14),
-        prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
+      //  prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
         border: InputBorder.none,
         contentPadding:
         const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

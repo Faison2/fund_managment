@@ -915,7 +915,7 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        'USD ',
+                        'TZS ',
                         style: TextStyle(
                           color: _TSL.white.withOpacity(0.7),
                           fontSize: 14,

@@ -6,9 +6,12 @@ import '../auth/login/view/login.dart';
 
 // ── TSL Brand colours ──────────────────────────────────────────────────────────
 class _TSL {
-  static const Color blue  = Color(0xFF329AD6);
-  static const Color teal  = Color(0xFF00A79D);
-  static const Color white = Color(0xFFFFFFFF);
+  static const Color blue     = Color(0xFF329AD6);
+  static const Color blueDark = Color(0xFF1F6FA3); // deeper anchor for gradient
+  static const Color teal     = Color(0xFF00A79D);
+  static const Color tealDark = Color(0xFF00786F); // deeper anchor for gradient
+  static const Color grey     = Color(0xFF939598);
+  static const Color white    = Color(0xFFFFFFFF);
 }
 
 class InitialSplashScreen extends StatefulWidget {
@@ -120,14 +123,18 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
-          // Splash background: light aqua gradient — product brand, not UI chrome
+          // Splash background: kept fully within the blue→teal family so
+          // white foreground elements (wordmark, cards, circles) always
+          // have contrast to sit on — no more white-on-white washout.
           gradient: LinearGradient(
             begin: Alignment.topLeft, end: Alignment.bottomRight,
             colors: [
-              Color(0xFF7FFFD4),
-              Color(0xFF98FB98),
-              Color(0xFFAFEEEE),
+              _TSL.blueDark,
+              _TSL.blue,
+              _TSL.teal,
+              _TSL.tealDark,
             ],
+            stops: [0.0, 0.35, 0.7, 1.0],
           ),
         ),
         child: Stack(children: [
@@ -158,7 +165,7 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    _TSL.white.withOpacity(0.4),
+                    _TSL.white.withOpacity(0.35),
                     Colors.transparent,
                   ],
                 ),
@@ -181,7 +188,7 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                     child: SizedBox(
                       width: 150, height: 150,
                       child: Stack(alignment: Alignment.center, children: [
-                        // Pulse ring — TSL teal
+                        // Pulse ring — white, pops against the blue/teal bg
                         Transform.scale(
                           scale: _pulseScale.value,
                           child: Container(
@@ -189,7 +196,7 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: _TSL.teal.withOpacity(
+                                color: _TSL.white.withOpacity(
                                     _pulseOpacity.value),
                                 width: 2,
                               ),
@@ -200,14 +207,13 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                         Container(
                           width: 118, height: 118,
                           decoration: BoxDecoration(
-                            color: _TSL.white.withOpacity(0.55),
+                            color: _TSL.white.withOpacity(0.92),
                             shape: BoxShape.circle,
                             border: Border.all(
-                                color: _TSL.white.withOpacity(0.9),
-                                width: 2.5),
+                                color: _TSL.white, width: 2.5),
                             boxShadow: [
                               BoxShadow(
-                                color: _TSL.teal.withOpacity(0.25),
+                                color: _TSL.blueDark.withOpacity(0.35),
                                 blurRadius: 32, spreadRadius: 5,
                                 offset: const Offset(0, 8),
                               ),
@@ -255,39 +261,38 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
 
               const SizedBox(height: 32),
 
-              // ── TSL wordmark — exact brand colours ─────────────────────
+              // ── TSL wordmark ────────────────────────────────────────────
+              // Now solid white with a soft dark shadow, so it stays legible
+              // over every part of the blue→teal gradient (this is the part
+              // that was disappearing before).
               FadeTransition(
                 opacity: _titleFade,
                 child: SlideTransition(
                   position: _titleSlide,
-                  child: RichText(
-                    text: TextSpan(children: [
-                      TextSpan(
-                        text: 'T',
-                        style: TextStyle(
-                          fontSize: 46, fontWeight: FontWeight.w900,
-                          // T = TSL teal
-                          color: _TSL.teal,
-                          letterSpacing: 10, height: 1,
+                  child: Text(
+                    'TSL',
+                    style: TextStyle(
+                      fontSize: 46,
+                      fontWeight: FontWeight.w900,
+                      color: _TSL.white,
+                      letterSpacing: 10,
+                      height: 1,
+                      shadows: [
+                        Shadow(
+                          color: _TSL.blueDark.withOpacity(0.45),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
                         ),
-                      ),
-                      TextSpan(
-                        text: 'SL',
-                        style: TextStyle(
-                          fontSize: 46, fontWeight: FontWeight.w900,
-                          // SL = TSL blue
-                          color: _TSL.blue,
-                          letterSpacing: 10, height: 1,
-                        ),
-                      ),
-                    ]),
+                      ],
+                    ),
                   ),
                 ),
               ),
 
               const SizedBox(height: 14),
 
-              // ── Animated teal divider ───────────────────────────────────
+              // ── Animated divider (white, not teal — visible on both blue
+              // and teal ends of the gradient) ────────────────────────────
               AnimatedBuilder(
                 animation: _lineWidth,
                 builder: (_, __) => Center(
@@ -298,9 +303,9 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                       gradient: LinearGradient(
                         colors: [
                           Colors.transparent,
-                          _TSL.teal.withOpacity(0.7),
-                          _TSL.teal,
-                          _TSL.teal.withOpacity(0.7),
+                          _TSL.white.withOpacity(0.7),
+                          _TSL.white,
+                          _TSL.white.withOpacity(0.7),
                           Colors.transparent,
                         ],
                       ),
@@ -318,7 +323,7 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                   'SECURITIES  ·  BROKERAGE  ·  WEALTH',
                   style: TextStyle(
                     fontSize: 10.5, fontWeight: FontWeight.w700,
-                    color: _TSL.teal.withOpacity(0.7),
+                    color: _TSL.white.withOpacity(0.85),
                     letterSpacing: 2.8,
                   ),
                 ),
@@ -335,13 +340,13 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                     padding: const EdgeInsets.symmetric(
                         horizontal: 20, vertical: 14),
                     decoration: BoxDecoration(
-                      color: _TSL.white.withOpacity(0.35),
+                      color: _TSL.white.withOpacity(0.16),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                          color: _TSL.white.withOpacity(0.6), width: 1),
+                          color: _TSL.white.withOpacity(0.45), width: 1),
                       boxShadow: [
                         BoxShadow(
-                          color: _TSL.teal.withOpacity(0.1),
+                          color: _TSL.blueDark.withOpacity(0.2),
                           blurRadius: 16, offset: const Offset(0, 4),
                         ),
                       ],
@@ -370,12 +375,14 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(Icons.verified_rounded,
-                          size: 13, color: _TSL.teal),
+                          size: 13, color: _TSL.white.withOpacity(0.85)),
                       const SizedBox(width: 6),
                       Text(
                         'CMSA Licensed  ·  DSE Member  ·  BOT Regulated',
                         style: TextStyle(
-                          fontSize: 10, color: Colors.black54,
+                          fontSize: 10,
+                          // Light on dark now, not grey-on-white
+                          color: _TSL.white.withOpacity(0.75),
                           letterSpacing: 1.1, fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -404,12 +411,14 @@ class _StatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = positive ? Colors.green.shade700 : Colors.red.shade600;
+    // Brighter positive/negative tones so they hold up against the darker
+    // stats-card background (the previous shade.700/600 read as near-black
+    // and blended into the card border).
+    final color = positive ? const Color(0xFF6FE3A0) : const Color(0xFFFF8A8A);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Text(label, style: TextStyle(
           fontSize: 9.5, fontWeight: FontWeight.w700,
-          // Stat label = TSL teal
-          color: _TSL.teal, letterSpacing: 1.5)),
+          color: _TSL.white.withOpacity(0.9), letterSpacing: 1.5)),
       const SizedBox(height: 4),
       Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(positive ? Icons.arrow_drop_up : Icons.arrow_drop_down,
@@ -426,7 +435,7 @@ class _VerticalDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
       width: 1, height: 28,
-      color: _TSL.teal.withOpacity(0.2));
+      color: _TSL.white.withOpacity(0.25));
 }
 
 class _AnimatedLoadingBar extends StatelessWidget {
@@ -440,7 +449,7 @@ class _AnimatedLoadingBar extends StatelessWidget {
       builder: (_, __) => Container(
         width: 120, height: 2.5,
         decoration: BoxDecoration(
-          color: _TSL.white.withOpacity(0.5),
+          color: _TSL.white.withOpacity(0.25),
           borderRadius: BorderRadius.circular(2),
         ),
         child: FractionallySizedBox(
@@ -449,13 +458,12 @@ class _AnimatedLoadingBar extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2),
-              // Loading bar = TSL teal gradient
               gradient: LinearGradient(
-                colors: [_TSL.teal.withOpacity(0.7), _TSL.teal],
+                colors: [_TSL.white.withOpacity(0.7), _TSL.white],
               ),
               boxShadow: [
                 BoxShadow(
-                  color: _TSL.teal.withOpacity(0.4),
+                  color: _TSL.white.withOpacity(0.4),
                   blurRadius: 6, spreadRadius: 1,
                 ),
               ],
@@ -471,7 +479,7 @@ class _DotGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = _TSL.teal.withOpacity(0.12)
+      ..color = _TSL.white.withOpacity(0.10)
       ..style = PaintingStyle.fill;
     const step = 32.0;
     for (double x = step; x < size.width; x += step) {
@@ -507,8 +515,8 @@ class _ChartPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter, end: Alignment.bottomCenter,
           colors: [
-            _TSL.teal.withOpacity(0.18),
-            _TSL.teal.withOpacity(0.0),
+            _TSL.white.withOpacity(0.16),
+            _TSL.white.withOpacity(0.0),
           ],
         ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
     );
@@ -527,7 +535,7 @@ class _ChartPainter extends CustomPainter {
     canvas.drawPath(
       linePath,
       Paint()
-        ..color = _TSL.teal.withOpacity(0.65)
+        ..color = _TSL.white.withOpacity(0.6)
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round,
@@ -537,9 +545,9 @@ class _ChartPainter extends CustomPainter {
     if (visible.length > 1) {
       final last = visible.last;
       canvas.drawCircle(last, 9,
-          Paint()..color = _TSL.teal.withOpacity(0.2));
+          Paint()..color = _TSL.white.withOpacity(0.2));
       canvas.drawCircle(last, 4,
-          Paint()..color = _TSL.teal);
+          Paint()..color = _TSL.white);
     }
   }
 
@@ -569,9 +577,9 @@ class _GlassCircle extends StatelessWidget {
     width: size, height: size,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: _TSL.white.withOpacity(0.15),
+      color: _TSL.white.withOpacity(0.10),
       border: Border.all(
-          color: _TSL.white.withOpacity(0.25), width: 1.5),
+          color: _TSL.white.withOpacity(0.20), width: 1.5),
     ),
   );
 }
