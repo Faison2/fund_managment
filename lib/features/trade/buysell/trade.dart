@@ -15,7 +15,7 @@ class _C {
   static const border  = Color(0xFFD0E8DF);
   static const blue    = Color(0xFF1A7A65);
   static const green   = Color(0xFF27AE72);
-  static const red     = Color(0xFFE05C7A);
+  static const red     = Color(0xFFFF3B30);
   static const gray    = Color(0xFF9E9E9E);
   static const txtPrim = Color(0xFF1A2B28);
   static const txtSec  = Color(0xFF7A9990);
@@ -145,6 +145,13 @@ String _fmtMarketCap(double v) {
   return 'TZS ${v.toStringAsFixed(0)}';
 }
 
+/// Snaps a raw share count to the nearest positive multiple of 10 (min 10).
+int _snapToMultipleOf10(int raw) {
+  if (raw <= 0) return 10;
+  final snapped = (raw / 10).round() * 10;
+  return snapped < 10 ? 10 : snapped;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TRADE PAGE
 // ─────────────────────────────────────────────────────────────────────────────
@@ -197,8 +204,12 @@ class _TradePageState extends State<TradePage>
     with SingleTickerProviderStateMixin {
   // ── Trade state ───────────────────────────────────────────────────────────
   TradeType _tradeType = TradeType.buy;
-  int       _shares    = 100;
   late double _price;
+
+  // ── Shares (typed directly, snapped to multiples of 10) ───────────────────
+  int _shares = 100;
+  late TextEditingController _sharesCtrl;
+  late FocusNode _sharesFocus;
 
   bool    _loading = false;
   String? _error;
@@ -214,6 +225,13 @@ class _TradePageState extends State<TradePage>
     super.initState();
     _price = widget.price;
 
+    _sharesCtrl = TextEditingController(text: '$_shares');
+    _sharesFocus = FocusNode();
+    _sharesFocus.addListener(() {
+      // Snap to nearest multiple of 10 when the field loses focus.
+      if (!_sharesFocus.hasFocus) _commitShares(_sharesCtrl.text);
+    });
+
     _animCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 480))
       ..forward();
@@ -224,6 +242,8 @@ class _TradePageState extends State<TradePage>
 
   @override
   void dispose() {
+    _sharesCtrl.dispose();
+    _sharesFocus.dispose();
     _animCtrl.dispose();
     super.dispose();
   }
@@ -237,10 +257,42 @@ class _TradePageState extends State<TradePage>
   bool get _isLoss     => widget.changePercent < 0;
   Color get _trendClr  => _isGain ? _C.green : _isLoss ? _C.red : _C.gray;
 
+  // ── Shares: live typing (no snapping yet, so the user isn't fought while typing) ──
+  void _onSharesTyped(String v) {
+    final parsed = int.tryParse(v);
+    if (parsed != null) setState(() => _shares = parsed);
+  }
+
+  // ── Shares: commit + snap to nearest multiple of 10 ───────────────────────
+  void _commitShares(String v) {
+    final parsed  = int.tryParse(v) ?? _shares;
+    final snapped = _snapToMultipleOf10(parsed);
+    setState(() {
+      _shares = snapped;
+      _sharesCtrl.text = '$snapped';
+      _sharesCtrl.selection =
+          TextSelection.collapsed(offset: _sharesCtrl.text.length);
+    });
+  }
+
+  // ── Step buttons (+/- 10, always stay on a multiple of 10) ────────────────
+  void _stepShares(int delta) {
+    final next = _snapToMultipleOf10(_shares + delta);
+    setState(() {
+      _shares = next;
+      _sharesCtrl.text = '$next';
+      _sharesCtrl.selection =
+          TextSelection.collapsed(offset: _sharesCtrl.text.length);
+    });
+  }
+
   // ── Submit ────────────────────────────────────────────────────────────────
   Future<void> _submit() async {
-    if (_shares <= 0) {
-      setState(() => _error = 'Shares must be greater than zero.');
+    // Make sure whatever was last typed is committed/snapped before submitting.
+    _commitShares(_sharesCtrl.text);
+
+    if (_shares <= 0 || _shares % 10 != 0) {
+      setState(() => _error = 'Shares must be a positive multiple of 10.');
       return;
     }
     if (_price <= 0) {
@@ -508,13 +560,16 @@ class _TradePageState extends State<TradePage>
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Shares stepper ─────────────────────────────────
-                      _Label('Number of Shares'),
+                      // ── Shares — typeable, snapped to multiples of 10 ──
+                      _Label('Number of Shares (multiples of 10)'),
                       const SizedBox(height: 8),
-                      _SharesStepper(
-                        value: _shares,
-                        accent: _accent,
-                        onChanged: (v) => setState(() => _shares = v),
+                      _SharesInput(
+                        controller: _sharesCtrl,
+                        focusNode:  _sharesFocus,
+                        accent:     _accent,
+                        onTyped:     _onSharesTyped,
+                        onSubmitted: _commitShares,
+                        onStep:      _stepShares,
                       ),
                       const SizedBox(height: 20),
 
@@ -799,41 +854,62 @@ class _PriceBtn extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SHARES STEPPER
+// SHARES INPUT — typed directly, snapped to multiples of 10
 // ─────────────────────────────────────────────────────────────────────────────
-class _SharesStepper extends StatelessWidget {
-  final int value;
+class _SharesInput extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
   final Color accent;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<String> onTyped;      // fired on every keystroke
+  final ValueChanged<String> onSubmitted;  // fired on blur / keyboard "done" — snaps to x10
+  final ValueChanged<int> onStep;          // +10 / -10 buttons
 
-  const _SharesStepper({
-    required this.value, required this.accent, required this.onChanged,
+  const _SharesInput({
+    required this.controller,
+    required this.focusNode,
+    required this.accent,
+    required this.onTyped,
+    required this.onSubmitted,
+    required this.onStep,
   });
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
       color: _C.card,
       borderRadius: BorderRadius.circular(14),
       border: Border.all(color: _C.border),
     ),
     child: Row(children: [
-      _Btn(label: '−100', accent: accent, onTap: () => onChanged(max(100, value - 100))),
-      const SizedBox(width: 6),
-      _Btn(label: '−1',   accent: accent, onTap: () => onChanged(max(1,   value - 1))),
-      const Spacer(),
-      Column(children: [
-        Text('$value',
-            style: TextStyle(color: accent, fontSize: 26,
-                fontWeight: FontWeight.w900, letterSpacing: -1)),
-        const Text('shares',
-            style: TextStyle(color: _C.txtHint, fontSize: 10)),
-      ]),
-      const Spacer(),
-      _Btn(label: '+1',   accent: accent, onTap: () => onChanged(value + 1)),
-      const SizedBox(width: 6),
-      _Btn(label: '+100', accent: accent, onTap: () => onChanged(value + 100)),
+      _Btn(label: '−10', accent: accent, onTap: () => onStep(-10)),
+      const SizedBox(width: 10),
+      Expanded(
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: onTyped,
+          onSubmitted: onSubmitted,
+          style: const TextStyle(color: _C.txtPrim, fontSize: 22,
+              fontWeight: FontWeight.w900, letterSpacing: -0.5),
+          decoration: InputDecoration(
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            hintText: '100',
+            hintStyle: const TextStyle(color: _C.txtHint, fontSize: 22,
+                fontWeight: FontWeight.w900),
+            suffixText: '  shares',
+            suffixStyle: const TextStyle(color: _C.txtHint, fontSize: 11,
+                fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      _Btn(label: '+10', accent: accent, onTap: () => onStep(10)),
     ]),
   );
 }
@@ -846,14 +922,14 @@ class _Btn extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     onTap: () { HapticFeedback.selectionClick(); onTap(); },
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: accent.withOpacity(0.08),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: accent.withOpacity(0.22)),
       ),
       child: Text(label,
-          style: TextStyle(color: accent, fontSize: 11, fontWeight: FontWeight.w800)),
+          style: TextStyle(color: accent, fontSize: 12, fontWeight: FontWeight.w800)),
     ),
   );
 }

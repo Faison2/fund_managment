@@ -6,20 +6,19 @@ import 'package:flutter/services.dart';
 import 'package:tsl/constants/secure_storage.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THEME TOKENS
+// TSL BRAND PALETTE  (official colors only — matches Buy Shares page)
 // ─────────────────────────────────────────────────────────────────────────────
 class _C {
-  static const bg      = Color(0xFFE8F4EF);
-  static const surface = Color(0xFFF2FAF6);
-  static const card    = Color(0xFFFFFFFF);
-  static const border  = Color(0xFFD0E8DF);
-  static const blue    = Color(0xFF1A7A65);
-  static const green   = Color(0xFF27AE72);
-  static const red     = Color(0xFFE05C7A);
-  static const gray    = Color(0xFF9E9E9E);
-  static const txtPrim = Color(0xFF1A2B28);
-  static const txtSec  = Color(0xFF7A9990);
-  static const txtHint = Color(0xFFAAC9C0);
+  static const Color blue  = Color(0xFF329AD6);
+  static const Color teal  = Color(0xFF00A79D);
+  static const Color grey  = Color(0xFF939598);
+  static const Color white = Color(0xFFFFFFFF);
+  static const Color black = Color(0xFF231F20);
+
+  // Status colors
+  static const Color green = Color(0xFF34C759);
+  static const Color red   = Color(0xFFFF3B30);
+  static const Color gold  = Color(0xFFF5A623);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -139,6 +138,13 @@ String _fmtMoney(double v) {
   return 'TZS ${v.toStringAsFixed(0)}';
 }
 
+/// Snaps a raw share count to the nearest positive multiple of 10 (min 10).
+int _snapToMultipleOf10(int raw) {
+  if (raw <= 0) return 10;
+  final snapped = (raw / 10).round() * 10;
+  return snapped < 10 ? 10 : snapped;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SELL SHARES PAGE
 // ─────────────────────────────────────────────────────────────────────────────
@@ -163,8 +169,10 @@ class _SellSharesPageState extends State<SellSharesPage>
   // ── Price controller (auto-filled from market price) ──────────────────────
   late TextEditingController _priceCtrl;
 
-  // ── Shares ────────────────────────────────────────────────────────────────
+  // ── Shares (typed directly, snapped to multiples of 10) ───────────────────
   int _shares = 100;
+  late TextEditingController _sharesCtrl;
+  late FocusNode _sharesFocus;
 
   // ── Submit state ──────────────────────────────────────────────────────────
   bool    _loading = false;
@@ -181,6 +189,13 @@ class _SellSharesPageState extends State<SellSharesPage>
     super.initState();
     _priceCtrl = TextEditingController();
 
+    _sharesCtrl = TextEditingController(text: '$_shares');
+    _sharesFocus = FocusNode();
+    _sharesFocus.addListener(() {
+      // Snap to nearest multiple of 10 when the field loses focus.
+      if (!_sharesFocus.hasFocus) _commitShares(_sharesCtrl.text);
+    });
+
     _animCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500))
       ..forward();
@@ -194,6 +209,8 @@ class _SellSharesPageState extends State<SellSharesPage>
   @override
   void dispose() {
     _priceCtrl.dispose();
+    _sharesCtrl.dispose();
+    _sharesFocus.dispose();
     _animCtrl.dispose();
     super.dispose();
   }
@@ -219,6 +236,35 @@ class _SellSharesPageState extends State<SellSharesPage>
     });
   }
 
+  // ── Shares: live typing (no snapping yet, so the user isn't fought while typing) ──
+  void _onSharesTyped(String v) {
+    final parsed = int.tryParse(v);
+    if (parsed != null) setState(() => _shares = parsed);
+  }
+
+  // ── Shares: commit + snap to nearest multiple of 10 ───────────────────────
+  void _commitShares(String v) {
+    final parsed  = int.tryParse(v) ?? _shares;
+    final snapped = _snapToMultipleOf10(parsed);
+    setState(() {
+      _shares = snapped;
+      _sharesCtrl.text = '$snapped';
+      _sharesCtrl.selection =
+          TextSelection.collapsed(offset: _sharesCtrl.text.length);
+    });
+  }
+
+  // ── Step buttons (+/- 10, always stay on a multiple of 10) ────────────────
+  void _stepShares(int delta) {
+    final next = _snapToMultipleOf10(_shares + delta);
+    setState(() {
+      _shares = next;
+      _sharesCtrl.text = '$next';
+      _sharesCtrl.selection =
+          TextSelection.collapsed(offset: _sharesCtrl.text.length);
+    });
+  }
+
   // ── Computed total ────────────────────────────────────────────────────────
   double get _total {
     final p = double.tryParse(_priceCtrl.text) ?? 0;
@@ -227,6 +273,9 @@ class _SellSharesPageState extends State<SellSharesPage>
 
   // ── Submit ────────────────────────────────────────────────────────────────
   Future<void> _submit() async {
+    // Make sure whatever was last typed is committed/snapped before submitting.
+    _commitShares(_sharesCtrl.text);
+
     if (_selected == null) {
       setState(() => _error = 'Please select a security.');
       return;
@@ -236,8 +285,8 @@ class _SellSharesPageState extends State<SellSharesPage>
       setState(() => _error = 'Please enter a valid price.');
       return;
     }
-    if (_shares <= 0) {
-      setState(() => _error = 'Shares must be greater than zero.');
+    if (_shares <= 0 || _shares % 10 != 0) {
+      setState(() => _error = 'Shares must be a positive multiple of 10.');
       return;
     }
 
@@ -274,7 +323,7 @@ class _SellSharesPageState extends State<SellSharesPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _C.bg,
+      backgroundColor: const Color(0xFFF5F6F7),
       body: FadeTransition(
         opacity: _fade,
         child: SlideTransition(
@@ -285,19 +334,19 @@ class _SellSharesPageState extends State<SellSharesPage>
 
               // ── App Bar ──────────────────────────────────────────────────
               SliverAppBar(
-                backgroundColor: _C.bg,
+                backgroundColor: const Color(0xFFF5F6F7),
                 pinned: true,
                 elevation: 0,
                 leading: IconButton(
                   icon: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: _C.surface,
+                      color: _C.white,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _C.border),
+                      border: Border.all(color: _C.grey.withOpacity(0.3)),
                     ),
                     child: const Icon(Icons.arrow_back_ios_new_rounded,
-                        size: 14, color: _C.txtPrim),
+                        size: 14, color: _C.black),
                   ),
                   onPressed: () => Navigator.pop(context),
                 ),
@@ -313,12 +362,12 @@ class _SellSharesPageState extends State<SellSharesPage>
                         color: _C.red, size: 18),
                   ),
                   const SizedBox(width: 10),
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-                    Text('Sell Shares',
-                        style: TextStyle(color: _C.txtPrim, fontSize: 17,
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Sell Shares',
+                        style: TextStyle(color: _C.black, fontSize: 17,
                             fontWeight: FontWeight.w900, letterSpacing: -0.3)),
                     Text('DSE — Dar es Salaam Stock Exchange',
-                        style: TextStyle(color: _C.txtSec, fontSize: 9)),
+                        style: TextStyle(color: _C.grey, fontSize: 9)),
                   ]),
                 ]),
                 actions: [
@@ -327,9 +376,9 @@ class _SellSharesPageState extends State<SellSharesPage>
                     icon: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: _C.surface,
+                        color: _C.white,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: _C.border),
+                        border: Border.all(color: _C.grey.withOpacity(0.3)),
                       ),
                       child: const Icon(Icons.refresh_rounded, size: 14, color: _C.blue),
                     ),
@@ -377,7 +426,7 @@ class _SellSharesPageState extends State<SellSharesPage>
                                 _priceCtrl.text.isNotEmpty
                                     ? 'At TZS ${_priceCtrl.text} per share'
                                     : 'Select a security below',
-                                style: const TextStyle(color: _C.txtSec, fontSize: 12),
+                                style: TextStyle(color: _C.grey, fontSize: 12),
                               ),
                             ]),
                           ),
@@ -419,13 +468,16 @@ class _SellSharesPageState extends State<SellSharesPage>
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Shares stepper ─────────────────────────────────
-                      const _SectionLabel(label: 'Number of Shares'),
+                      // ── Shares — typeable, snapped to multiples of 10 ──
+                      const _SectionLabel(label: 'Number of Shares (multiples of 10)'),
                       const SizedBox(height: 8),
-                      _SharesStepper(
-                        value:     _shares,
-                        color:     _C.red,
-                        onChanged: (v) => setState(() => _shares = v),
+                      _SharesInput(
+                        controller: _sharesCtrl,
+                        focusNode:  _sharesFocus,
+                        color:      _C.red,
+                        onTyped:    _onSharesTyped,
+                        onSubmitted: _commitShares,
+                        onStep:     _stepShares,
                       ),
                       const SizedBox(height: 24),
 
@@ -503,9 +555,9 @@ class _SecurityDropdown extends StatelessWidget {
       return Container(
         height: 54,
         decoration: BoxDecoration(
-          color: _C.card,
+          color: _C.white,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _C.border),
+          border: Border.all(color: _C.grey.withOpacity(0.3)),
         ),
         child: const Center(
           child: SizedBox(
@@ -554,13 +606,13 @@ class _SecurityDropdown extends StatelessWidget {
     // ── Dropdown ──────────────────────────────────────────────────────────
     return Container(
       decoration: BoxDecoration(
-        color: _C.card,
+        color: _C.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-            color: selected != null ? color.withOpacity(0.45) : _C.border,
+            color: selected != null ? color.withOpacity(0.45) : _C.grey.withOpacity(0.3),
             width: selected != null ? 1.5 : 1),
         boxShadow: [
-          BoxShadow(color: color.withOpacity(0.05),
+          BoxShadow(color: _C.grey.withOpacity(0.08),
               blurRadius: 8, offset: const Offset(0, 2)),
         ],
       ),
@@ -569,10 +621,10 @@ class _SecurityDropdown extends StatelessWidget {
         child: DropdownButton<_Security>(
           value: selected,
           isExpanded: true,
-          hint: const Text('Select a security…',
-              style: TextStyle(color: _C.txtHint, fontSize: 14)),
+          hint: Text('Select a security…',
+              style: TextStyle(color: _C.grey, fontSize: 14)),
           icon: Icon(Icons.keyboard_arrow_down_rounded, color: color),
-          dropdownColor: _C.card,
+          dropdownColor: _C.white,
           borderRadius: BorderRadius.circular(14),
           onChanged: (s) {
             if (s != null) {
@@ -608,7 +660,7 @@ class _SecurityDropdown extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(s.name,
-                          style: const TextStyle(color: _C.txtPrim,
+                          style: const TextStyle(color: _C.black,
                               fontSize: 13, fontWeight: FontWeight.w800),
                           overflow: TextOverflow.ellipsis),
                       Text('TZS ${s.marketPrice.toStringAsFixed(2)}',
@@ -660,20 +712,20 @@ class _PriceInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: _C.card,
+      color: _C.white,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: _C.border),
+      border: Border.all(color: _C.grey.withOpacity(0.3)),
     ),
     child: TextField(
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       onChanged: onChanged,
-      style: const TextStyle(color: _C.txtPrim, fontSize: 15,
+      style: const TextStyle(color: _C.black, fontSize: 15,
           fontWeight: FontWeight.w700),
       decoration: InputDecoration(
         hintText: 'e.g. 1000.00',
-        hintStyle: const TextStyle(color: _C.txtHint, fontSize: 14),
-      //  prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
+        hintStyle: TextStyle(color: _C.grey, fontSize: 14),
+        //  prefixIcon: Icon(Icons.attach_money_rounded, color: color, size: 18),
         border: InputBorder.none,
         contentPadding:
         const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -686,42 +738,62 @@ class _PriceInput extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SHARES STEPPER
+// SHARES INPUT — typed directly, snapped to multiples of 10
 // ─────────────────────────────────────────────────────────────────────────────
-class _SharesStepper extends StatelessWidget {
-  final int value;
+class _SharesInput extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
   final Color color;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<String> onTyped;      // fired on every keystroke
+  final ValueChanged<String> onSubmitted;  // fired on blur / keyboard "done" — snaps to x10
+  final ValueChanged<int> onStep;          // +10 / -10 buttons
 
-  const _SharesStepper({
-    required this.value,
+  const _SharesInput({
+    required this.controller,
+    required this.focusNode,
     required this.color,
-    required this.onChanged,
+    required this.onTyped,
+    required this.onSubmitted,
+    required this.onStep,
   });
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
-      color: _C.card,
+      color: _C.white,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: _C.border),
+      border: Border.all(color: _C.grey.withOpacity(0.3)),
     ),
     child: Row(children: [
-      _Btn(label: '−100', color: color, onTap: () => onChanged(max(100, value - 100))),
-      const SizedBox(width: 6),
-      _Btn(label: '−1',   color: color, onTap: () => onChanged(max(1, value - 1))),
-      const Spacer(),
-      Column(children: [
-        Text('$value',
-            style: TextStyle(color: color, fontSize: 26,
-                fontWeight: FontWeight.w900, letterSpacing: -1)),
-        const Text('shares', style: TextStyle(color: _C.txtHint, fontSize: 10)),
-      ]),
-      const Spacer(),
-      _Btn(label: '+1',   color: color, onTap: () => onChanged(value + 1)),
-      const SizedBox(width: 6),
-      _Btn(label: '+100', color: color, onTap: () => onChanged(value + 100)),
+      _Btn(label: '−10', color: color, onTap: () => onStep(-10)),
+      const SizedBox(width: 10),
+      Expanded(
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: onTyped,
+          onSubmitted: onSubmitted,
+          style: const TextStyle(color: _C.black, fontSize: 22,
+              fontWeight: FontWeight.w900, letterSpacing: -0.5),
+          decoration: InputDecoration(
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            hintText: '100',
+            hintStyle: TextStyle(color: _C.grey, fontSize: 22,
+                fontWeight: FontWeight.w900),
+            suffixText: '  shares',
+            suffixStyle: TextStyle(color: _C.grey, fontSize: 11,
+                fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      _Btn(label: '+10', color: color, onTap: () => onStep(10)),
     ]),
   );
 }
@@ -735,7 +807,7 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(label,
-      style: const TextStyle(color: _C.txtSec, fontSize: 11,
+      style: TextStyle(color: _C.grey, fontSize: 11,
           fontWeight: FontWeight.w700, letterSpacing: 0.4));
 }
 
@@ -747,14 +819,14 @@ class _Btn extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     onTap: () { HapticFeedback.selectionClick(); onTap(); },
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: color.withOpacity(0.09),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color.withOpacity(0.25)),
       ),
       child: Text(label,
-          style: TextStyle(color: color, fontSize: 11,
+          style: TextStyle(color: color, fontSize: 12,
               fontWeight: FontWeight.w800)),
     ),
   );
@@ -775,11 +847,11 @@ class _TotalCard extends StatelessWidget {
     ),
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(color: _C.txtSec, fontSize: 11,
+        Text(label, style: TextStyle(color: _C.grey, fontSize: 11,
             fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Text('$shares shares',
-            style: const TextStyle(color: _C.txtHint, fontSize: 10)),
+            style: TextStyle(color: _C.grey.withOpacity(0.7), fontSize: 10)),
       ]),
       Text(_fmtMoney(total),
           style: TextStyle(color: color, fontSize: 20,
@@ -840,11 +912,11 @@ class _SubmitButton extends StatelessWidget {
         child: loading
             ? const SizedBox(width: 22, height: 22,
             child: CircularProgressIndicator(
-                color: Colors.white, strokeWidth: 2.5))
+                color: _C.white, strokeWidth: 2.5))
             : Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: Colors.white, size: 18),
+          Icon(icon, color: _C.white, size: 18),
           const SizedBox(width: 8),
-          Text(label, style: const TextStyle(color: Colors.white,
+          Text(label, style: const TextStyle(color: _C.white,
               fontSize: 15, fontWeight: FontWeight.w900,
               letterSpacing: 0.3)),
         ]),
@@ -860,18 +932,18 @@ class _Disclaimer extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: _C.surface,
+      color: _C.white,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: _C.border),
+      border: Border.all(color: _C.grey.withOpacity(0.25)),
     ),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-      Icon(Icons.info_outline_rounded, size: 14, color: _C.txtHint),
-      SizedBox(width: 8),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(Icons.info_outline_rounded, size: 14, color: _C.grey),
+      const SizedBox(width: 8),
       Expanded(child: Text(
         'Orders are subject to market conditions and DSE regulations. '
             'Prices may differ from execution price. '
             'This is a UAT environment — no real trades are placed.',
-        style: TextStyle(color: _C.txtHint, fontSize: 10, height: 1.5),
+        style: TextStyle(color: _C.grey, fontSize: 10, height: 1.5),
       )),
     ]),
   );
