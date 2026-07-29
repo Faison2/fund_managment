@@ -28,6 +28,68 @@ class _C {
 enum TradeType { buy, sell }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// HOLDING MODEL  (from GetInvestorHoldings — what the user actually owns)
+// ─────────────────────────────────────────────────────────────────────────────
+class _Holding {
+  final String securityId;
+  final String securityName;
+  final int    totalBalance;
+
+  const _Holding({
+    required this.securityId,
+    required this.securityName,
+    required this.totalBalance,
+  });
+
+  factory _Holding.fromJson(Map<String, dynamic> j) => _Holding(
+    securityId:   (j['securityId']   as String? ?? '').trim(),
+    securityName: (j['securityName'] as String? ?? '').trim(),
+    totalBalance: (j['totalBalance'] as num?)?.toInt() ?? 0,
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HOLDINGS API
+// ─────────────────────────────────────────────────────────────────────────────
+class _HoldingsApi {
+  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
+
+  static Future<List<_Holding>> fetch() async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
+    final client = HttpClient();
+    client.badCertificateCallback =
+        (X509Certificate cert, String host, int port) => true;
+    client.connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.postUrl(Uri.parse(_url));
+      request.headers
+        ..set('Accept',       'application/json')
+        ..set('Content-Type', 'application/json')
+        ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
+      request.write(jsonEncode({'nidaNumber': nida}));
+
+      final response = await request.close();
+      final body     = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      if ((json['code'] as int) != 9000) {
+        throw Exception('API error: ${json['message']}');
+      }
+
+      final data = (json['data'] as List<dynamic>).cast<Map<String, dynamic>>();
+      return data.map(_Holding.fromJson).toList();
+    } finally {
+      client.close();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // TRADE API
 // ─────────────────────────────────────────────────────────────────────────────
 class _TradeApi {
@@ -145,11 +207,20 @@ String _fmtMarketCap(double v) {
   return 'TZS ${v.toStringAsFixed(0)}';
 }
 
-/// Snaps a raw share count to the nearest positive multiple of 10 (min 10).
-int _snapToMultipleOf10(int raw) {
-  if (raw <= 0) return 10;
-  final snapped = (raw / 10).round() * 10;
-  return snapped < 10 ? 10 : snapped;
+/// Snaps a raw share count to the nearest positive multiple of 10 (min 10),
+/// then caps it at [max] if provided. If [max] itself isn't a multiple of 10,
+/// selling/buying the full [max] is still allowed — the cap always wins over
+/// the rounding rule.
+int _snapToMultipleOf10(int raw, {int? max}) {
+  int snapped;
+  if (raw <= 0) {
+    snapped = 10;
+  } else {
+    snapped = (raw / 10).round() * 10;
+    if (snapped < 10) snapped = 10;
+  }
+  if (max != null && max > 0 && snapped > max) snapped = max;
+  return snapped;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -211,6 +282,12 @@ class _TradePageState extends State<TradePage>
   late TextEditingController _sharesCtrl;
   late FocusNode _sharesFocus;
 
+  // ── Holdings cap for SELL mode (fetched lazily the first time Sell is picked) ──
+  int?    _ownedShares;       // totalBalance for this security, once resolved
+  bool    _loadingHoldings = false;
+  String? _holdingsError;
+  bool    _holdingsChecked  = false; // becomes true once a fetch has completed
+
   bool    _loading = false;
   String? _error;
   String? _success;
@@ -257,16 +334,60 @@ class _TradePageState extends State<TradePage>
   bool get _isLoss     => widget.changePercent < 0;
   Color get _trendClr  => _isGain ? _C.green : _isLoss ? _C.red : _C.gray;
 
+  // The current sell cap. Only meaningful once holdings have been fetched.
+  int? get _sellCap => _isBuy ? null : _ownedShares;
+
+  // ── Fetch the user's holdings for this specific security (sell mode only) ─
+  Future<void> _loadHoldingsIfNeeded() async {
+    if (_holdingsChecked || _loadingHoldings) return;
+    setState(() { _loadingHoldings = true; _holdingsError = null; });
+    try {
+      final holdings = await _HoldingsApi.fetch();
+      _Holding? match;
+      for (final h in holdings) {
+        if (widget.symbol.isNotEmpty &&
+            h.securityId.toUpperCase() == widget.symbol.toUpperCase()) {
+          match = h;
+          break;
+        }
+      }
+      if (match == null) {
+        for (final h in holdings) {
+          if (h.securityName.toUpperCase() == widget.company.toUpperCase()) {
+            match = h;
+            break;
+          }
+        }
+      }
+
+      setState(() {
+        _ownedShares     = match?.totalBalance ?? 0;
+        _loadingHoldings = false;
+        _holdingsChecked = true;
+        // Re-clamp whatever shares value is currently set to the resolved cap.
+        final snapped = _snapToMultipleOf10(_shares, max: _ownedShares);
+        _shares = snapped;
+        _sharesCtrl.text = '$snapped';
+      });
+    } catch (e) {
+      setState(() {
+        _loadingHoldings = false;
+        _holdingsError   = e.toString();
+        _holdingsChecked = true; // don't loop forever; user can retry via error banner
+      });
+    }
+  }
+
   // ── Shares: live typing (no snapping yet, so the user isn't fought while typing) ──
   void _onSharesTyped(String v) {
     final parsed = int.tryParse(v);
     if (parsed != null) setState(() => _shares = parsed);
   }
 
-  // ── Shares: commit + snap to nearest multiple of 10 ───────────────────────
+  // ── Shares: commit + snap to nearest multiple of 10, capped in sell mode ──
   void _commitShares(String v) {
     final parsed  = int.tryParse(v) ?? _shares;
-    final snapped = _snapToMultipleOf10(parsed);
+    final snapped = _snapToMultipleOf10(parsed, max: _sellCap);
     setState(() {
       _shares = snapped;
       _sharesCtrl.text = '$snapped';
@@ -275,9 +396,9 @@ class _TradePageState extends State<TradePage>
     });
   }
 
-  // ── Step buttons (+/- 10, always stay on a multiple of 10) ────────────────
+  // ── Step buttons (+/- 10, capped at owned shares in sell mode) ────────────
   void _stepShares(int delta) {
-    final next = _snapToMultipleOf10(_shares + delta);
+    final next = _snapToMultipleOf10(_shares + delta, max: _sellCap);
     setState(() {
       _shares = next;
       _sharesCtrl.text = '$next';
@@ -291,8 +412,21 @@ class _TradePageState extends State<TradePage>
     // Make sure whatever was last typed is committed/snapped before submitting.
     _commitShares(_sharesCtrl.text);
 
+    if (!_isBuy) {
+      if (_loadingHoldings) return; // still checking — button is disabled anyway
+      final owned = _ownedShares ?? 0;
+      if (owned <= 0) {
+        setState(() => _error = 'You don\'t hold any shares of ${widget.symbol} to sell.');
+        return;
+      }
+    }
+
     if (_shares <= 0 || _shares % 10 != 0) {
       setState(() => _error = 'Shares must be a positive multiple of 10.');
+      return;
+    }
+    if (!_isBuy && _shares > (_ownedShares ?? 0)) {
+      setState(() => _error = 'You only hold ${_ownedShares} shares of ${widget.symbol}.');
       return;
     }
     if (_price <= 0) {
@@ -546,6 +680,7 @@ class _TradePageState extends State<TradePage>
                             _error     = null;
                             _success   = null;
                           });
+                          if (v == TradeType.sell) _loadHoldingsIfNeeded();
                         },
                       ),
                       const SizedBox(height: 16),
@@ -561,16 +696,52 @@ class _TradePageState extends State<TradePage>
                       const SizedBox(height: 16),
 
                       // ── Shares — typeable, snapped to multiples of 10 ──
-                      _Label('Number of Shares (multiples of 10)'),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _Label('Number of Shares (multiples of 10)'),
+                          if (!_isBuy && _holdingsChecked && _holdingsError == null)
+                            Text('Max ${_ownedShares ?? 0}',
+                                style: const TextStyle(color: _C.txtSec, fontSize: 11,
+                                    fontWeight: FontWeight.w700)),
+                          if (!_isBuy && _loadingHoldings)
+                            const Text('Checking holdings…',
+                                style: TextStyle(color: _C.txtHint, fontSize: 11)),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       _SharesInput(
                         controller: _sharesCtrl,
                         focusNode:  _sharesFocus,
                         accent:     _accent,
+                        enabled:    _isBuy || !_loadingHoldings,
                         onTyped:     _onSharesTyped,
                         onSubmitted: _commitShares,
                         onStep:      _stepShares,
                       ),
+                      if (!_isBuy && _holdingsError != null) ...[
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          const Icon(Icons.wifi_off_rounded, color: _C.red, size: 13),
+                          const SizedBox(width: 6),
+                          const Expanded(child: Text('Could not verify your holdings.',
+                              style: TextStyle(color: _C.red, fontSize: 11))),
+                          GestureDetector(
+                            onTap: () {
+                              setState(() { _holdingsChecked = false; _holdingsError = null; });
+                              _loadHoldingsIfNeeded();
+                            },
+                            child: const Text('Retry',
+                                style: TextStyle(color: _C.red, fontSize: 11,
+                                    fontWeight: FontWeight.w800)),
+                          ),
+                        ]),
+                      ],
+                      if (!_isBuy && _holdingsChecked && (_ownedShares ?? 0) == 0 && _holdingsError == null) ...[
+                        const SizedBox(height: 8),
+                        Text('You don\'t currently hold any shares of ${widget.symbol}.',
+                            style: const TextStyle(color: _C.red, fontSize: 11)),
+                      ],
                       const SizedBox(height: 20),
 
                       // ── Order summary card ─────────────────────────────
@@ -602,7 +773,7 @@ class _TradePageState extends State<TradePage>
                         symbol:  widget.symbol,
                         accent:  _accent,
                         loading: _loading,
-                        onTap:   _loading ? null : _submit,
+                        onTap:   (_loading || (!_isBuy && _loadingHoldings)) ? null : _submit,
                       ),
                       const SizedBox(height: 14),
 
@@ -619,7 +790,8 @@ class _TradePageState extends State<TradePage>
                           SizedBox(width: 8),
                           Expanded(child: Text(
                             'Orders are subject to market conditions and DSE regulations. '
-                                'Execution price may differ. UAT environment — no real trades placed.',
+                                'You can only sell shares you actually hold. Execution price '
+                                'may differ. UAT environment — no real trades placed.',
                             style: TextStyle(color: _C.txtHint, fontSize: 10, height: 1.5),
                           )),
                         ]),
@@ -860,6 +1032,7 @@ class _SharesInput extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final Color accent;
+  final bool enabled;
   final ValueChanged<String> onTyped;      // fired on every keystroke
   final ValueChanged<String> onSubmitted;  // fired on blur / keyboard "done" — snaps to x10
   final ValueChanged<int> onStep;          // +10 / -10 buttons
@@ -868,6 +1041,7 @@ class _SharesInput extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.accent,
+    this.enabled = true,
     required this.onTyped,
     required this.onSubmitted,
     required this.onStep,
@@ -882,12 +1056,13 @@ class _SharesInput extends StatelessWidget {
       border: Border.all(color: _C.border),
     ),
     child: Row(children: [
-      _Btn(label: '−10', accent: accent, onTap: () => onStep(-10)),
+      _Btn(label: '−10', accent: accent, onTap: enabled ? () => onStep(-10) : null),
       const SizedBox(width: 10),
       Expanded(
         child: TextField(
           controller: controller,
           focusNode: focusNode,
+          enabled: enabled,
           textAlign: TextAlign.center,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -909,29 +1084,33 @@ class _SharesInput extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 10),
-      _Btn(label: '+10', accent: accent, onTap: () => onStep(10)),
+      _Btn(label: '+10', accent: accent, onTap: enabled ? () => onStep(10) : null),
     ]),
   );
 }
 
 class _Btn extends StatelessWidget {
-  final String label; final Color accent; final VoidCallback onTap;
+  final String label; final Color accent; final VoidCallback? onTap;
   const _Btn({required this.label, required this.accent, required this.onTap});
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: () { HapticFeedback.selectionClick(); onTap(); },
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: accent.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: accent.withOpacity(0.22)),
+  Widget build(BuildContext context) {
+    final disabled = onTap == null;
+    return GestureDetector(
+      onTap: disabled ? null : () { HapticFeedback.selectionClick(); onTap!(); },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: (disabled ? _C.gray : accent).withOpacity(0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: (disabled ? _C.gray : accent).withOpacity(0.22)),
+        ),
+        child: Text(label,
+            style: TextStyle(color: disabled ? _C.gray : accent, fontSize: 12,
+                fontWeight: FontWeight.w800)),
       ),
-      child: Text(label,
-          style: TextStyle(color: accent, fontSize: 12, fontWeight: FontWeight.w800)),
-    ),
-  );
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1025,12 +1204,12 @@ class _ConfirmButton extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: loading
+          colors: (loading || onTap == null)
               ? [accent.withOpacity(0.35), accent.withOpacity(0.25)]
               : [accent, accent.withOpacity(0.72)],
         ),
         borderRadius: BorderRadius.circular(16),
-        boxShadow: loading ? [] : [
+        boxShadow: (loading || onTap == null) ? [] : [
           BoxShadow(color: accent.withOpacity(0.38), blurRadius: 18, offset: const Offset(0, 6)),
         ],
       ),

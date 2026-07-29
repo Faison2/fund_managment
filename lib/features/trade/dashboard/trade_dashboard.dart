@@ -1234,16 +1234,25 @@ class _TradeDashboardState extends State<TradeDashboard> with SingleTickerProvid
   bool       _portfolioLoading = true;
   String?    _portfolioError;
 
+  // ── CDS account (shown in the top app bar in place of the old "TRADE" badge) ──
+  String? _cdsNumber;
+
   @override
   void initState() {
     super.initState();
     _pageAnim = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..forward();
     _pageFade = CurvedAnimation(parent: _pageAnim, curve: Curves.easeOut);
     _loadPortfolio();
+    _loadCdsNumber();
   }
 
   @override
   void dispose() { _pageAnim.dispose(); super.dispose(); }
+
+  Future<void> _loadCdsNumber() async {
+    final cds = await SecureStorage.read('cdsNumber') ?? '';
+    if (mounted) setState(() => _cdsNumber = cds);
+  }
 
   Future<void> _loadPortfolio() async {
     setState(() { _portfolioLoading = true; _portfolioError = null; });
@@ -1358,8 +1367,14 @@ class _TradeDashboardState extends State<TradeDashboard> with SingleTickerProvid
             borderRadius: BorderRadius.circular(8),
             boxShadow: [BoxShadow(color: _C.teal.withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 3))],
           ),
-          child: const Text('TRADE',
-              style: TextStyle(color: _C.white, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.badge_outlined, size: 11, color: _C.white),
+            const SizedBox(width: 4),
+            Text(
+              (_cdsNumber != null && _cdsNumber!.isNotEmpty) ? 'CDS $_cdsNumber' : 'CDS —',
+              style: const TextStyle(color: _C.white, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.6),
+            ),
+          ]),
         ),
         const SizedBox(width: 10),
         const Text('Portfolio', style: TextStyle(color: _C.black, fontSize: 18, fontWeight: FontWeight.w800)),
@@ -1556,7 +1571,7 @@ class _TradeDashboardState extends State<TradeDashboard> with SingleTickerProvid
           )),
           const SizedBox(width: 10),
           Expanded(child: _secondaryBtn(
-            label: 'Market', sublabel: 'DSE live',
+            label: 'Market Watch', sublabel: 'DSE live',
             icon: Icons.bar_chart_rounded, iconColor: _C.blue,
             iconBg: _C.blue.withOpacity(0.10), borderColor: _C.blue.withOpacity(0.28),
             onTap: () => _push(const DseMarketWatchPage()),

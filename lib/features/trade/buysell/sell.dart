@@ -22,20 +22,98 @@ class _C {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECURITY MODEL
+// HOLDING MODEL  (from GetInvestorHoldings — what the user actually owns)
+// ─────────────────────────────────────────────────────────────────────────────
+class _Holding {
+  final String securityId;
+  final String securityName;
+  final String brokerName;
+  final String brokerReference;
+  final int    freeBalance;
+  final int    pledgedBalance;
+  final int    totalBalance;
+
+  const _Holding({
+    required this.securityId,
+    required this.securityName,
+    required this.brokerName,
+    required this.brokerReference,
+    required this.freeBalance,
+    required this.pledgedBalance,
+    required this.totalBalance,
+  });
+
+  factory _Holding.fromJson(Map<String, dynamic> j) => _Holding(
+    securityId:      (j['securityId']   as String? ?? '').trim(),
+    securityName:    (j['securityName'] as String? ?? '').trim(),
+    brokerName:      j['brokerName']      as String? ?? '',
+    brokerReference: j['brokerReference'] as String? ?? '',
+    freeBalance:     (j['freeBalance']    as num?)?.toInt() ?? 0,
+    pledgedBalance:  (j['pledgedBalance'] as num?)?.toInt() ?? 0,
+    totalBalance:    (j['totalBalance']   as num?)?.toInt() ?? 0,
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HOLDINGS API
+// ─────────────────────────────────────────────────────────────────────────────
+class _HoldingsApi {
+  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
+
+  static Future<List<_Holding>> fetch() async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
+    final client = HttpClient();
+    client.badCertificateCallback =
+        (X509Certificate cert, String host, int port) => true;
+    client.connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.postUrl(Uri.parse(_url));
+      request.headers
+        ..set('Accept',       'application/json')
+        ..set('Content-Type', 'application/json')
+        ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
+      request.write(jsonEncode({'nidaNumber': nida}));
+
+      final response = await request.close();
+      final body     = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      if ((json['code'] as int) != 9000) {
+        throw Exception('API error: ${json['message']}');
+      }
+
+      final data = (json['data'] as List<dynamic>).cast<Map<String, dynamic>>();
+      return data.map(_Holding.fromJson).toList();
+    } finally {
+      client.close();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECURITY MODEL  (from GetMarketWatch — used only to resolve the ref/price
+// for securities the user actually holds)
 // ─────────────────────────────────────────────────────────────────────────────
 class _Security {
+  final String securityId;
   final String name;
   final String ref;
   final double marketPrice;
 
   const _Security({
+    required this.securityId,
     required this.name,
     required this.ref,
     required this.marketPrice,
   });
 
   factory _Security.fromJson(Map<String, dynamic> j) => _Security(
+    securityId:  (j['securityId']   as String? ?? '').trim(),
     name:        (j['securityName'] as String).trim(),
     ref:         (j['securityRef']  as String).trim(),
     marketPrice: (j['marketPrice']  as num).toDouble(),
@@ -82,6 +160,23 @@ class _MarketWatchApi {
       client.close();
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SELLABLE SECURITY  (a holding merged with its live ref + price from market watch)
+// ─────────────────────────────────────────────────────────────────────────────
+class _SellableSecurity {
+  final String name;
+  final String ref;         // securityRef UUID — required by the sell API
+  final double marketPrice;
+  final int    maxShares;   // totalBalance — the most this user can sell
+
+  const _SellableSecurity({
+    required this.name,
+    required this.ref,
+    required this.marketPrice,
+    required this.maxShares,
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -138,11 +233,20 @@ String _fmtMoney(double v) {
   return 'TZS ${v.toStringAsFixed(0)}';
 }
 
-/// Snaps a raw share count to the nearest positive multiple of 10 (min 10).
-int _snapToMultipleOf10(int raw) {
-  if (raw <= 0) return 10;
-  final snapped = (raw / 10).round() * 10;
-  return snapped < 10 ? 10 : snapped;
+/// Snaps a raw share count to the nearest positive multiple of 10 (min 10),
+/// then caps it at [max] (the holding's totalBalance) if provided. If [max]
+/// itself isn't a multiple of 10, selling the full [max] is still allowed —
+/// the cap always wins over the rounding rule.
+int _snapToMultipleOf10(int raw, {int? max}) {
+  int snapped;
+  if (raw <= 0) {
+    snapped = 10;
+  } else {
+    snapped = (raw / 10).round() * 10;
+    if (snapped < 10) snapped = 10;
+  }
+  if (max != null && max > 0 && snapped > max) snapped = max;
+  return snapped;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -158,19 +262,19 @@ class SellSharesPage extends StatefulWidget {
 class _SellSharesPageState extends State<SellSharesPage>
     with SingleTickerProviderStateMixin {
 
-  // ── Market watch state ────────────────────────────────────────────────────
-  List<_Security> _securities    = [];
-  bool            _loadingMarket = true;
-  String?         _marketError;
+  // ── Sellable securities (holdings merged with market watch ref/price) ─────
+  List<_SellableSecurity> _sellable          = [];
+  bool                    _loadingSecurities = true;
+  String?                 _securitiesError;
 
   // ── Selected security ─────────────────────────────────────────────────────
-  _Security? _selected;
+  _SellableSecurity? _selected;
 
   // ── Price controller (auto-filled from market price) ──────────────────────
   late TextEditingController _priceCtrl;
 
-  // ── Shares (typed directly, snapped to multiples of 10) ───────────────────
-  int _shares = 100;
+  // ── Shares (typed directly, snapped to multiples of 10, capped at holding) ─
+  int _shares = 10;
   late TextEditingController _sharesCtrl;
   late FocusNode _sharesFocus;
 
@@ -192,7 +296,7 @@ class _SellSharesPageState extends State<SellSharesPage>
     _sharesCtrl = TextEditingController(text: '$_shares');
     _sharesFocus = FocusNode();
     _sharesFocus.addListener(() {
-      // Snap to nearest multiple of 10 when the field loses focus.
+      // Snap to nearest multiple of 10 (capped at holding) when field loses focus.
       if (!_sharesFocus.hasFocus) _commitShares(_sharesCtrl.text);
     });
 
@@ -215,24 +319,70 @@ class _SellSharesPageState extends State<SellSharesPage>
     super.dispose();
   }
 
-  // ── Fetch securities from market watch ────────────────────────────────────
+  // ── Fetch holdings + market watch, then merge into a sellable list ────────
+  // Only securities the user actually holds (totalBalance > 0) are shown, and
+  // each one's max sell quantity is capped at its totalBalance.
   Future<void> _loadSecurities() async {
-    setState(() { _loadingMarket = true; _marketError = null; });
+    setState(() { _loadingSecurities = true; _securitiesError = null; });
     try {
-      final list = await _MarketWatchApi.fetch();
-      setState(() { _securities = list; _loadingMarket = false; });
+      final results = await Future.wait([
+        _HoldingsApi.fetch(),
+        _MarketWatchApi.fetch(),
+      ]);
+      final holdings = results[0] as List<_Holding>;
+      final market   = results[1] as List<_Security>;
+
+      final list = <_SellableSecurity>[];
+      for (final h in holdings) {
+        if (h.totalBalance <= 0) continue; // nothing to sell
+
+        // Match by securityId first (most reliable), fall back to name.
+        _Security? m;
+        for (final s in market) {
+          if (h.securityId.isNotEmpty &&
+              s.securityId.toUpperCase() == h.securityId.toUpperCase()) {
+            m = s;
+            break;
+          }
+        }
+        if (m == null) {
+          for (final s in market) {
+            if (s.name.toUpperCase() == h.securityName.toUpperCase()) {
+              m = s;
+              break;
+            }
+          }
+        }
+
+        if (m == null) continue; // can't resolve a securityRef — skip it
+
+        list.add(_SellableSecurity(
+          name:        h.securityName,
+          ref:         m.ref,
+          marketPrice: m.marketPrice,
+          maxShares:   h.totalBalance,
+        ));
+      }
+      list.sort((a, b) => a.name.compareTo(b.name));
+
+      setState(() { _sellable = list; _loadingSecurities = false; });
     } catch (e) {
-      setState(() { _loadingMarket = false; _marketError = e.toString(); });
+      setState(() { _loadingSecurities = false; _securitiesError = e.toString(); });
     }
   }
 
   // ── When user picks a security ────────────────────────────────────────────
-  void _onSecuritySelected(_Security s) {
+  void _onSecuritySelected(_SellableSecurity s) {
     setState(() {
       _selected       = s;
       _priceCtrl.text = s.marketPrice.toStringAsFixed(2);
       _error   = null;
       _success = null;
+
+      // Re-clamp whatever shares value is currently set to this holding's cap.
+      final snapped = _snapToMultipleOf10(_shares, max: s.maxShares);
+      _shares = snapped;
+      _sharesCtrl.text = '$snapped';
     });
   }
 
@@ -242,10 +392,10 @@ class _SellSharesPageState extends State<SellSharesPage>
     if (parsed != null) setState(() => _shares = parsed);
   }
 
-  // ── Shares: commit + snap to nearest multiple of 10 ───────────────────────
+  // ── Shares: commit + snap to nearest multiple of 10, capped at the holding ─
   void _commitShares(String v) {
     final parsed  = int.tryParse(v) ?? _shares;
-    final snapped = _snapToMultipleOf10(parsed);
+    final snapped = _snapToMultipleOf10(parsed, max: _selected?.maxShares);
     setState(() {
       _shares = snapped;
       _sharesCtrl.text = '$snapped';
@@ -254,9 +404,9 @@ class _SellSharesPageState extends State<SellSharesPage>
     });
   }
 
-  // ── Step buttons (+/- 10, always stay on a multiple of 10) ────────────────
+  // ── Step buttons (+/- 10, capped at the holding's totalBalance) ───────────
   void _stepShares(int delta) {
-    final next = _snapToMultipleOf10(_shares + delta);
+    final next = _snapToMultipleOf10(_shares + delta, max: _selected?.maxShares);
     setState(() {
       _shares = next;
       _sharesCtrl.text = '$next';
@@ -287,6 +437,11 @@ class _SellSharesPageState extends State<SellSharesPage>
     }
     if (_shares <= 0 || _shares % 10 != 0) {
       setState(() => _error = 'Shares must be a positive multiple of 10.');
+      return;
+    }
+    if (_shares > _selected!.maxShares) {
+      setState(() => _error =
+      'You only hold ${_selected!.maxShares} shares of ${_selected!.name}.');
       return;
     }
 
@@ -371,7 +526,7 @@ class _SellSharesPageState extends State<SellSharesPage>
                   ]),
                 ]),
                 actions: [
-                  // Refresh securities button
+                  // Refresh holdings button
                   IconButton(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
@@ -382,7 +537,7 @@ class _SellSharesPageState extends State<SellSharesPage>
                       ),
                       child: const Icon(Icons.refresh_rounded, size: 14, color: _C.blue),
                     ),
-                    onPressed: _loadingMarket ? null : _loadSecurities,
+                    onPressed: _loadingSecurities ? null : _loadSecurities,
                   ),
                 ],
               ),
@@ -423,8 +578,8 @@ class _SellSharesPageState extends State<SellSharesPage>
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                _priceCtrl.text.isNotEmpty
-                                    ? 'At TZS ${_priceCtrl.text} per share'
+                                _selected != null
+                                    ? 'At TZS ${_priceCtrl.text} per share • ${_selected!.maxShares} available'
                                     : 'Select a security below',
                                 style: TextStyle(color: _C.grey, fontSize: 12),
                               ),
@@ -444,14 +599,14 @@ class _SellSharesPageState extends State<SellSharesPage>
                       ),
                       const SizedBox(height: 24),
 
-                      // ── Security dropdown ──────────────────────────────
-                      const _SectionLabel(label: 'Security'),
+                      // ── Security dropdown (from holdings only) ─────────
+                      const _SectionLabel(label: 'Security (from your holdings)'),
                       const SizedBox(height: 8),
                       _SecurityDropdown(
-                        securities: _securities,
+                        securities: _sellable,
                         selected:   _selected,
-                        loading:    _loadingMarket,
-                        error:      _marketError,
+                        loading:    _loadingSecurities,
+                        error:      _securitiesError,
                         color:      _C.red,
                         onChanged:  _onSecuritySelected,
                         onRetry:    _loadSecurities,
@@ -469,7 +624,16 @@ class _SellSharesPageState extends State<SellSharesPage>
                       const SizedBox(height: 16),
 
                       // ── Shares — typeable, snapped to multiples of 10 ──
-                      const _SectionLabel(label: 'Number of Shares (multiples of 10)'),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const _SectionLabel(label: 'Number of Shares (multiples of 10)'),
+                          if (_selected != null)
+                            Text('Max ${_selected!.maxShares}',
+                                style: TextStyle(color: _C.grey, fontSize: 11,
+                                    fontWeight: FontWeight.w700)),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       _SharesInput(
                         controller: _sharesCtrl,
@@ -527,16 +691,16 @@ class _SellSharesPageState extends State<SellSharesPage>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECURITY DROPDOWN WIDGET
+// SECURITY DROPDOWN WIDGET  (now backed by the user's holdings)
 // ─────────────────────────────────────────────────────────────────────────────
 class _SecurityDropdown extends StatelessWidget {
-  final List<_Security>         securities;
-  final _Security?              selected;
-  final bool                    loading;
-  final String?                 error;
-  final Color                   color;
-  final ValueChanged<_Security> onChanged;
-  final VoidCallback            onRetry;
+  final List<_SellableSecurity>         securities;
+  final _SellableSecurity?              selected;
+  final bool                            loading;
+  final String?                         error;
+  final Color                           color;
+  final ValueChanged<_SellableSecurity> onChanged;
+  final VoidCallback                    onRetry;
 
   const _SecurityDropdown({
     required this.securities,
@@ -581,7 +745,7 @@ class _SecurityDropdown extends StatelessWidget {
           const Icon(Icons.wifi_off_rounded, color: _C.red, size: 16),
           const SizedBox(width: 10),
           const Expanded(
-            child: Text('Could not load securities.',
+            child: Text('Could not load your holdings.',
                 style: TextStyle(color: _C.red, fontSize: 12,
                     fontWeight: FontWeight.w600)),
           ),
@@ -603,6 +767,27 @@ class _SecurityDropdown extends StatelessWidget {
       );
     }
 
+    // ── Empty state (no sellable holdings) ─────────────────────────────────
+    if (securities.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: _C.grey.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _C.grey.withOpacity(0.25)),
+        ),
+        child: Row(children: [
+          Icon(Icons.inbox_rounded, color: _C.grey, size: 16),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('You have no shares available to sell.',
+                style: TextStyle(color: _C.grey, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
+    }
+
     // ── Dropdown ──────────────────────────────────────────────────────────
     return Container(
       decoration: BoxDecoration(
@@ -618,7 +803,7 @@ class _SecurityDropdown extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<_Security>(
+        child: DropdownButton<_SellableSecurity>(
           value: selected,
           isExpanded: true,
           hint: Text('Select a security…',
@@ -632,7 +817,7 @@ class _SecurityDropdown extends StatelessWidget {
               onChanged(s);
             }
           },
-          items: securities.map((s) => DropdownMenuItem<_Security>(
+          items: securities.map((s) => DropdownMenuItem<_SellableSecurity>(
             value: s,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -663,7 +848,7 @@ class _SecurityDropdown extends StatelessWidget {
                           style: const TextStyle(color: _C.black,
                               fontSize: 13, fontWeight: FontWeight.w800),
                           overflow: TextOverflow.ellipsis),
-                      Text('TZS ${s.marketPrice.toStringAsFixed(2)}',
+                      Text('TZS ${s.marketPrice.toStringAsFixed(2)} • ${s.maxShares} available',
                           style: TextStyle(color: color, fontSize: 11,
                               fontWeight: FontWeight.w700)),
                     ],
@@ -783,7 +968,7 @@ class _SharesInput extends StatelessWidget {
             border: InputBorder.none,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 8),
-            hintText: '100',
+            hintText: '10',
             hintStyle: TextStyle(color: _C.grey, fontSize: 22,
                 fontWeight: FontWeight.w900),
             suffixText: '  shares',
@@ -940,9 +1125,11 @@ class _Disclaimer extends StatelessWidget {
       Icon(Icons.info_outline_rounded, size: 14, color: _C.grey),
       const SizedBox(width: 8),
       Expanded(child: Text(
-        'Orders are subject to market conditions and DSE regulations. '
-            'Prices may differ from execution price. '
-            'This is a UAT environment — no real trades are placed.',
+        'You can only sell securities you currently hold, up to the '
+            'quantity shown available. Orders are subject to market '
+            'conditions and DSE regulations. Prices may differ from '
+            'execution price. This is a UAT environment — no real trades '
+            'are placed.',
         style: TextStyle(color: _C.grey, fontSize: 10, height: 1.5),
       )),
     ]),
