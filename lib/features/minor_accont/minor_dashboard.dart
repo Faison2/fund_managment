@@ -204,7 +204,7 @@ class MinorAccountsRepository {
 
       final response = await client.post(
         Uri.parse(
-            'https://portaluat.tsl.co.tz/FMSAPI/MinorAccounts/GetLinkedMinors'),
+            'https://portalprod.tsl.co.tz/FMSAPI/MinorAccounts/GetLinkedMinors'),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
