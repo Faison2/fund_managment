@@ -34,9 +34,7 @@ class _NetworkProvider {
 }
 
 const _tanzaniaNetworks = [
-  _NetworkProvider(name: 'Airtel',      code: 'Airtel',   color: Color(0xFFE20000), icon: Icons.sim_card),
   _NetworkProvider(name: 'Mixx by YAS', code: 'Tigo',     color: Color(0xFF0057A8), icon: Icons.sim_card),
-  _NetworkProvider(name: 'Halopesa',    code: 'Halopesa', color: Color(0xFFFF9500), icon: Icons.sim_card, comingSoon: true),
   _NetworkProvider(name: 'Azampesa',    code: 'Azampesa', color: Color(0xFF6A0DAD), icon: Icons.sim_card),
   _NetworkProvider(name: 'Mpesa',       code: 'Mpesa',    color: Color(0xFFE10000), icon: Icons.sim_card),
 ];
@@ -922,6 +920,9 @@ class _DepositPageState extends State<DepositPage> {
   }
 
   // ── Network provider picker ───────────────────────────────────────────────
+  // Now shows 3 providers (Mixx by YAS, Azampesa, Mpesa): first two in a
+  // row, Mpesa full-width beneath — mirrors the old 5-provider layout logic
+  // with Airtel and Halopesa removed.
   Widget _networkProviderPicker({
     required Color inputBg, required Color border, required Color cardBg,
     required Color txtP,    required Color txtS,   required Color txtH,
@@ -934,13 +935,7 @@ class _DepositPageState extends State<DepositPage> {
         _networkTile(_tanzaniaNetworks[1], inputBg, border, txtS, dark, s.comingSoon),
       ]),
       const SizedBox(height: 10),
-      Row(children: [
-        _networkTile(_tanzaniaNetworks[2], inputBg, border, txtS, dark, s.comingSoon),
-        const SizedBox(width: 10),
-        _networkTile(_tanzaniaNetworks[3], inputBg, border, txtS, dark, s.comingSoon),
-      ]),
-      const SizedBox(height: 10),
-      _networkTile(_tanzaniaNetworks[4], inputBg, border, txtS, dark, s.comingSoon,
+      _networkTile(_tanzaniaNetworks[2], inputBg, border, txtS, dark, s.comingSoon,
           fullWidth: true),
     ]);
   }
