@@ -1259,9 +1259,6 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
           e['sourceOfFunds'] = 'Please select a source of funds';
         if (_isPoliticallyExposed && _positionController.text.trim().isEmpty)
           e['position'] = 'Please specify the position held';
-        // ✅ Validate password
-        final pe = _validatePassword(_passwordController.text);
-        if (pe != null) e['password'] = pe;
         break;
     }
 
@@ -1436,6 +1433,10 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
         'AmountSuppliedIn': _selectedAmountCurrency,
         'ServiceRequired': _selectedServiceRequired,
         'InvestmentPeriod': _selectedInvestmentPeriod,
+
+        // ── Fund selection ──────────────────────────────────────────────
+        'FundingCode': _selectedFund?.fundingCode ?? '',
+        'FundingName': _selectedFund?.fundingName ?? '',
 
         // ── Source ──────────────────────────────────────────────────────
         'Source': 'MobileApp',
