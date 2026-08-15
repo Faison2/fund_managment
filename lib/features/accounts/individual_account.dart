@@ -11,7 +11,6 @@ import 'package:tsl/constants/app_logger.dart';
 
 import '../accounts/api_service/bank_controller.dart';
 import '../auth/login/view/login.dart';
-import '../auth/email_verification/email_verification.dart';
 
 // ─── Comma-separator formatter ────────────────────────────────────────────────
 class _ThousandsInputFormatter extends TextInputFormatter {
@@ -1515,7 +1514,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
                     color: _textDark)),
             const SizedBox(height: 12),
             const Text(
-                'Your individual account has been created. Please verify your email to activate your account.',
+                'Your individual account has been created. You can now log in.',
                 textAlign: TextAlign.center,
                 style:
                 TextStyle(color: _textMuted, fontSize: 14, height: 1.5)),
@@ -1533,10 +1532,9 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
                 onPressed: () {
                   Navigator.of(context).pop();
                   Navigator.pushReplacement(context,
-                      MaterialPageRoute(builder: (_) => EmailVerificationScreen(
-                          email: _emailController.text.trim())));
+                      MaterialPageRoute(builder: (_) => const LoginScreen()));
                 },
-                child: const Text('Continue to Email Verification',
+                child: const Text('Continue to Login',
                     style:
                     TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               ),
