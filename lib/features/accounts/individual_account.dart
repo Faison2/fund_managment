@@ -132,8 +132,9 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   final String _getFundsUrl = "$cSharpApi/GetFunds";
   final String _createSubAccountsUrl =
       "https://portaluat.tsl.co.tz/FMSAPI/Home/CreateSubAccounts";
-  final String _nidaBase = "https://portalprod.tsl.co.tz/NIDAAPI/";
 
+  // ✅ FIXED: NIDA base URL + API key now come from EnvironmentConfig via
+  // constants.dart (`nidaApi`, `nidaApiKey`) instead of being hardcoded here.
 
   // ── Animation ──────────────────────────────────────────────────────────────
   late AnimationController _animCtrl;
@@ -217,7 +218,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   String _selectedSourceOfFunds = '';
 
   // ✅ NEW: existing CDS toggle
- // String _myExistingCDS = 'No';
+  // String _myExistingCDS = 'No';
 
   bool _isPoliticallyExposed = false;
 
@@ -669,14 +670,19 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
 
     try {
       final res = await http.post(
-        Uri.parse('${_nidaBase}?action=GetQuestions'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${nidaApi}?action=GetQuestions'),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': nidaApiKey,
+        },
         body: json.encode({'nin': nin}),
       );
 
       if (res.statusCode == 200) {
         final body = json.decode(res.body) as Map<String, dynamic>;
-        if (body['Success'] == true) {
+        final statusCode = body['StatusCode']?.toString() ?? '';
+
+        if (body['Success'] == true && statusCode == '120') {
           final d = body['Data'] as Map<String, dynamic>;
           setState(() {
             _nidaQuestionCode = d['QuestionCode'] as String? ?? '';
@@ -687,10 +693,19 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
             _questionNumber = 1;
           });
           _transition(_Phase.answerQuestion);
+        } else if (statusCode == '132') {
+          _showNidaError('NIN not found. Please check and try again.');
+        } else if (statusCode == '131') {
+          _showNidaError('NIN is invalid. Please check and try again.');
+        } else if (statusCode == '121') {
+          _showNidaError(
+              'Failed to load security questions. Please try again.');
         } else {
           _showNidaError(
               body['Message'] as String? ?? 'Failed to load questions');
         }
+      } else if (res.statusCode == 401) {
+        _showNidaError('NIDA authentication failed. Please contact support.');
       } else {
         _showNidaError('Server error: ${res.statusCode}');
       }
@@ -710,8 +725,11 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
 
     try {
       final res = await http.post(
-        Uri.parse('${_nidaBase}?action=SubmitAnswer'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${nidaApi}?action=SubmitAnswer'),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': nidaApiKey,
+        },
         body: json.encode({
           'nin': _ninCtrl.text.trim(),
           'rqCode': _nidaQuestionCode,
@@ -724,9 +742,11 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
         final statusCode = body['StatusCode']?.toString() ?? '';
 
         if (statusCode == '00') {
+          // Fully verified — user data returned
           _autofillFromNida(body['Data'] as Map<String, dynamic>? ?? {});
           _transition(_Phase.form);
         } else if (statusCode == '123') {
+          // Previous answer correct — next question
           final d = body['Data'] as Map<String, dynamic>;
           setState(() {
             _nidaQuestionCode = d['QuestionCode'] as String? ?? '';
@@ -737,10 +757,23 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
             _questionNumber++;
           });
           _transition(_Phase.answerQuestion);
+        } else if (statusCode == '124') {
+          // Previous answer incorrect — retry the SAME question, don't reset
+          setState(() {
+            _nidaAnswerError = body['Message'] as String? ??
+                'That answer was incorrect. Please try again.';
+          });
+          _transition(_Phase.answerQuestion);
+        } else if (statusCode == '122') {
+          // Attempt limit reached — force restart from NIN entry
+          _showNidaError(body['Message'] as String? ??
+              'You have reached the maximum number of attempts. Please start again.');
         } else {
-          _showNidaError(
-              body['Message'] as String? ?? 'Wrong answer. Please try again.');
+          _showNidaError(body['Message'] as String? ??
+              'Verification failed. Please try again.');
         }
+      } else if (res.statusCode == 401) {
+        _showNidaError('NIDA authentication failed. Please contact support.');
       } else {
         _showNidaError('Server error: ${res.statusCode}');
       }
@@ -2090,9 +2123,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   // ════════════════════════════════════════════════════════════════════════════
 
   Widget _buildIdentitySelection() {
-    final identityTypes = _IdentityType.values
-        .where((t) => t != _IdentityType.nida)
-        .toList();
+    final identityTypes = _IdentityType.values.toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),

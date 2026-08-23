@@ -45,7 +45,7 @@ static const Map<Environment, String> apiUsernames = {
 };
 
 static const Map<Environment, String> apiPasswords = {
-  Environment.uat: 'CBZ1234#2',
+  Environment.uat: 'YOUR_UAT_PASSWORD_HERE',
   Environment.production: 'YOUR_PROD_PASSWORD_HERE', // Update this
 };
 ```
