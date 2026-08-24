@@ -169,10 +169,10 @@ List<double> _buildSparkline(double open, double high, double low, double close)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// API SERVICE
+// API SERVICE (public — also used by the Trade Dashboard's Top Companies card)
 // ─────────────────────────────────────────────────────────────────────────────
-class _DseApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
+class DseMarketWatchApi {
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
 
   static Future<List<DseStock>> fetchMarketWatch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -202,6 +202,12 @@ class _DseApi {
     } finally {
       client.close();
     }
+  }
+
+  static Future<List<DseStock>> fetchTopByMarketCap({int count = 3}) async {
+    final all = await fetchMarketWatch();
+    final sorted = [...all]..sort((a, b) => b.marketCap.compareTo(a.marketCap));
+    return sorted.take(count).toList();
   }
 }
 
@@ -705,7 +711,7 @@ class _DseMarketWatchPageState extends State<DseMarketWatchPage>
   Future<void> _fetchData() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final stocks = await _DseApi.fetchMarketWatch();
+      final stocks = await DseMarketWatchApi.fetchMarketWatch();
       setState(() { _stocks = stocks; _loading = false; _lastUpdated = DateTime.now(); });
     } catch (e) {
       setState(() { _loading = false; _error = e.toString(); });
@@ -783,14 +789,8 @@ class _DseMarketWatchPageState extends State<DseMarketWatchPage>
 
               SliverToBoxAdapter(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 2),
                   if (!_loading && _error == null && _stocks.isNotEmpty) ...[
-                    _SectionHeader(
-                        title: 'Market Snapshot  ·  ${_stocks.first.lastTradeTime.substring(0, 10)}',
-                        icon: Icons.show_chart_rounded),
-                    _LiveStatsRow(stocks: _stocks),
-                    const SizedBox(height: 20),
-                    const _SectionHeader(title: 'Market Summary', icon: Icons.bar_chart_rounded),
                     _MarketBanner(stocks: _stocks),
                   ],
                   _SectionHeader(

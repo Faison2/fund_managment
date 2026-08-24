@@ -67,16 +67,7 @@ class _DseLandingPageState extends State<DseLandingPage>
     super.dispose();
   }
 
-  // ── Step 1: check fms_id on every visit ──────────────────────────────────
-  // fms_id == the NIDA saved in session at login. This endpoint can return
-  // two different shapes:
-  //   • First time / not yet linked:
-  //       { "status": "success", "statusDesc": "FMS ID saved to database", "data": null }
-  //   • Already linked to a real account:
-  //       { "code": 9000, "message": "Success", "data": { ...full account..., "canTrade": bool } }
-  // We only auto-continue to the dashboard when canTrade == true. Otherwise
-  // we fall through to the manual NIDA entry screen so the user can keep
-  // trying / the account can be actioned by the broker.
+  //
   Future<void> _autoVerifyFromPrefs() async {
     final sessionNida = await SecureStorage.read('userNIDA') ?? '';
 
@@ -87,7 +78,7 @@ class _DseLandingPageState extends State<DseLandingPage>
 
     try {
       final uri = Uri.parse(
-          'https://portaluat.tsl.co.tz/DSEAPI/Home/CheckUserExistsByFmsId'
+          'https://bo.tsl.co.tz/DSEAPI/Home/CheckUserExistsByFmsId'
               '?fms_id=$sessionNida');
       final res = await http.get(uri).timeout(const Duration(seconds: 15));
 
@@ -181,7 +172,7 @@ class _DseLandingPageState extends State<DseLandingPage>
 
     try {
       final uri = Uri.parse(
-          'https://portaluat.tsl.co.tz/DSEAPI/Home/GetAccountDetails');
+          'https://bo.tsl.co.tz/DSEAPI/Home/GetAccountDetails');
       final res = await http.post(
         uri,
         headers: {'Content-Type': 'application/json'},

@@ -58,7 +58,7 @@ class _Holding {
 // HOLDINGS API
 // ─────────────────────────────────────────────────────────────────────────────
 class _HoldingsApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
 
   static Future<List<_Holding>> fetch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -124,7 +124,7 @@ class _Security {
 // MARKET WATCH API
 // ─────────────────────────────────────────────────────────────────────────────
 class _MarketWatchApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
 
   static Future<List<_Security>> fetch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -183,7 +183,7 @@ class _SellableSecurity {
 // SELL API
 // ─────────────────────────────────────────────────────────────────────────────
 class _SellApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/SellShares';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/SellShares';
 
   static Future<Map<String, dynamic>> sellShares({
     required String securityReference,
@@ -233,10 +233,6 @@ String _fmtMoney(double v) {
   return 'TZS ${v.toStringAsFixed(0)}';
 }
 
-/// Snaps a raw share count to the nearest positive multiple of 10 (min 10),
-/// then caps it at [max] (the holding's totalBalance) if provided. If [max]
-/// itself isn't a multiple of 10, selling the full [max] is still allowed —
-/// the cap always wins over the rounding rule.
 int _snapToMultipleOf10(int raw, {int? max}) {
   int snapped;
   if (raw <= 0) {

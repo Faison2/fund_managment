@@ -181,7 +181,7 @@ class _DseOpenAccountPageState extends State<DseOpenAccountPage> {
 
     try {
       final response = await http.post(
-        Uri.parse('https://portaluat.tsl.co.tz/DSEAPI/Home/CreateAccount'),
+        Uri.parse('https://bo.tsl.co.tz/DSEAPI/Home/CreateAccount'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'payload': payload, 'signature': ''}),
       );

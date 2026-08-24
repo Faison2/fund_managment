@@ -52,7 +52,7 @@ class _Holding {
 // HOLDINGS API
 // ─────────────────────────────────────────────────────────────────────────────
 class _HoldingsApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
 
   static Future<List<_Holding>> fetch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -93,8 +93,8 @@ class _HoldingsApi {
 // TRADE API
 // ─────────────────────────────────────────────────────────────────────────────
 class _TradeApi {
-  static const _buyUrl  = 'https://portaluat.tsl.co.tz/DSEAPI/Home/BuyShares';
-  static const _sellUrl = 'https://portaluat.tsl.co.tz/DSEAPI/Home/SellShares';
+  static const _buyUrl  = 'https://bo.tsl.co.tz/DSEAPI/Home/BuyShares';
+  static const _sellUrl = 'https://bo.tsl.co.tz/DSEAPI/Home/SellShares';
 
   static Future<Map<String, dynamic>> execute({
     required TradeType type,
