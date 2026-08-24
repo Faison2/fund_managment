@@ -46,7 +46,7 @@ class _Security {
 // MARKET WATCH API
 // ─────────────────────────────────────────────────────────────────────────────
 class _MarketWatchApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetMarketWatch';
 
   static Future<List<_Security>> fetch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -82,10 +82,103 @@ class _MarketWatchApi {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// MARKET ORDERS MODEL (order book depth for a single security)
+// ─────────────────────────────────────────────────────────────────────────────
+class _MarketOrder {
+  final double buyPrice;
+  final int    buyQuantity;
+  final double sellPrice;
+  final int    sellQuantity;
+
+  const _MarketOrder({
+    required this.buyPrice,
+    required this.buyQuantity,
+    required this.sellPrice,
+    required this.sellQuantity,
+  });
+
+  factory _MarketOrder.fromJson(Map<String, dynamic> j) => _MarketOrder(
+    buyPrice:     (j['buyPrice']     as num?)?.toDouble() ?? 0,
+    buyQuantity:  (j['buyQuantity']  as num?)?.toInt()    ?? 0,
+    sellPrice:    (j['sellPrice']    as num?)?.toDouble() ?? 0,
+    sellQuantity: (j['sellQuantity'] as num?)?.toInt()    ?? 0,
+  );
+}
+
+class _MarketOrders {
+  final double bestSellPrice;
+  final double bestBuyPrice;
+  final List<_MarketOrder> orders;
+
+  const _MarketOrders({
+    required this.bestSellPrice,
+    required this.bestBuyPrice,
+    required this.orders,
+  });
+
+  factory _MarketOrders.fromJson(Map<String, dynamic> j) => _MarketOrders(
+    bestSellPrice: (j['bestSellPrice'] as num?)?.toDouble() ?? 0,
+    bestBuyPrice:  (j['bestBuyPrice']  as num?)?.toDouble() ?? 0,
+    orders: ((j['orders'] as List?) ?? [])
+        .cast<Map<String, dynamic>>()
+        .map(_MarketOrder.fromJson)
+        .toList(),
+  );
+
+  // Total shares currently offered for sale across the book — i.e. what's
+  // actually available for a buyer to pick up right now.
+  int get availableToBuy => orders.fold<int>(0, (s, o) => s + o.sellQuantity);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKET ORDERS API (order book for a selected security)
+// ─────────────────────────────────────────────────────────────────────────────
+class _MarketOrdersApi {
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetMarketOrders';
+
+  static Future<_MarketOrders> fetch(String securityReference) async {
+    final nida = await SecureStorage.read('nida_number') ?? '';
+    if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+
+    final client = HttpClient();
+    client.badCertificateCallback = (X509Certificate cert, String host, int port) => true;
+    client.connectionTimeout = const Duration(seconds: 15);
+
+    try {
+      final request = await client.postUrl(Uri.parse(_url));
+      request.headers
+        ..set('Accept',       'application/json')
+        ..set('Content-Type', 'application/json')
+        ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
+
+      request.write(jsonEncode({
+        'payload': {
+          'nidaNumber':        nida,
+          'securityReference': securityReference,
+        },
+        'signature': '',
+      }));
+
+      final response = await request.close();
+      final body     = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      if ((json['code'] as int) != 9000) throw Exception('API error: ${json['message']}');
+
+      return _MarketOrders.fromJson(json['data'] as Map<String, dynamic>);
+    } finally {
+      client.close();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BUY API
 // ─────────────────────────────────────────────────────────────────────────────
 class _BuyApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/BuyShares';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/BuyShares';
 
   static Future<Map<String, dynamic>> buyShares({
     required String securityReference,
@@ -160,6 +253,11 @@ class _BuySharesPageState extends State<BuySharesPage>
 
   _Security? _selected;
 
+  // ── Order book / available shares for the selected security ───────────────
+  _MarketOrders? _marketOrders;
+  bool           _loadingOrders = false;
+  String?        _ordersError;
+
   late TextEditingController _priceCtrl;
 
   // ── Shares (typed directly, snapped to multiples of 10) ───────────────────
@@ -216,6 +314,16 @@ class _BuySharesPageState extends State<BuySharesPage>
     }
   }
 
+  Future<void> _loadMarketOrders(String securityReference) async {
+    setState(() { _loadingOrders = true; _ordersError = null; _marketOrders = null; });
+    try {
+      final orders = await _MarketOrdersApi.fetch(securityReference);
+      setState(() { _marketOrders = orders; _loadingOrders = false; });
+    } catch (e) {
+      setState(() { _loadingOrders = false; _ordersError = e.toString(); });
+    }
+  }
+
   void _onSecuritySelected(_Security s) {
     setState(() {
       _selected       = s;
@@ -223,6 +331,7 @@ class _BuySharesPageState extends State<BuySharesPage>
       _error          = null;
       _success        = null;
     });
+    _loadMarketOrders(s.ref);
   }
 
   // ── Shares: live typing (no snapping yet, so the user isn't fought while typing) ──
@@ -441,6 +550,18 @@ class _BuySharesPageState extends State<BuySharesPage>
                       ),
                       const SizedBox(height: 16),
 
+                      // ── Available shares (order book) for the selected security ──
+                      if (_selected != null) ...[
+                        _MarketOrdersCard(
+                          loading: _loadingOrders,
+                          error:   _ordersError,
+                          orders:  _marketOrders,
+                          color:   _C.teal,
+                          onRetry: () => _loadMarketOrders(_selected!.ref),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
                       const _SectionLabel(label: 'Price per Share (TZS)'),
                       const SizedBox(height: 8),
                       _PriceInput(
@@ -502,6 +623,156 @@ class _BuySharesPageState extends State<BuySharesPage>
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKET ORDERS CARD (available shares / order book depth)
+// ─────────────────────────────────────────────────────────────────────────────
+class _MarketOrdersCard extends StatelessWidget {
+  final bool           loading;
+  final String?        error;
+  final _MarketOrders? orders;
+  final Color          color;
+  final VoidCallback   onRetry;
+
+  const _MarketOrdersCard({
+    required this.loading,
+    required this.error,
+    required this.orders,
+    required this.color,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        decoration: BoxDecoration(
+          color: _C.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _C.grey.withOpacity(0.3)),
+        ),
+        child: const Center(
+          child: SizedBox(width: 18, height: 18,
+              child: CircularProgressIndicator(color: _C.teal, strokeWidth: 2)),
+        ),
+      );
+    }
+
+    if (error != null) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: _C.red.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _C.red.withOpacity(0.3)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.wifi_off_rounded, color: _C.red, size: 16),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text('Could not load available shares.',
+                style: TextStyle(color: _C.red, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+          ),
+          GestureDetector(
+            onTap: onRetry,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: _C.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: _C.red.withOpacity(0.3)),
+              ),
+              child: const Text('Retry',
+                  style: TextStyle(color: _C.red, fontSize: 11,
+                      fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    final o = orders;
+    if (o == null) return const SizedBox.shrink();
+
+    final available = o.availableToBuy;
+    final hasDepth  = o.bestSellPrice > 0 || o.bestBuyPrice > 0 || available > 0;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.20)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.stacked_line_chart_rounded, size: 15, color: color),
+          const SizedBox(width: 6),
+          Text('Available on the Market',
+              style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
+          const Spacer(),
+          GestureDetector(
+            onTap: onRetry,
+            child: Icon(Icons.refresh_rounded, size: 15, color: color.withOpacity(0.6)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (!hasDepth)
+          Text('No open orders on the book right now.',
+              style: TextStyle(color: _C.grey, fontSize: 11))
+        else
+          Row(children: [
+            Expanded(
+              child: _OrderStat(
+                label: 'Shares Available',
+                value: '$available',
+                color: color,
+              ),
+            ),
+            Container(width: 1, height: 32, color: color.withOpacity(0.15),
+                margin: const EdgeInsets.symmetric(horizontal: 12)),
+            Expanded(
+              child: _OrderStat(
+                label: 'Best Sell Price',
+                value: o.bestSellPrice > 0
+                    ? 'TZS ${o.bestSellPrice.toStringAsFixed(2)}'
+                    : '—',
+                color: _C.red,
+              ),
+            ),
+            Container(width: 1, height: 32, color: color.withOpacity(0.15),
+                margin: const EdgeInsets.symmetric(horizontal: 12)),
+            Expanded(
+              child: _OrderStat(
+                label: 'Best Buy Price',
+                value: o.bestBuyPrice > 0
+                    ? 'TZS ${o.bestBuyPrice.toStringAsFixed(2)}'
+                    : '—',
+                color: _C.green,
+              ),
+            ),
+          ]),
+      ]),
+    );
+  }
+}
+
+class _OrderStat extends StatelessWidget {
+  final String label; final String value; final Color color;
+  const _OrderStat({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(value, style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 2),
+      Text(label, style: TextStyle(color: _C.grey, fontSize: 9, fontWeight: FontWeight.w600)),
+    ],
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

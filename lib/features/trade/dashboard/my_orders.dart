@@ -27,6 +27,8 @@ class _C {
   static const Color redLt     = Color(0xFFFFEEF2);
   static const Color gold      = Color(0xFFF5A623);
   static const Color goldLt    = Color(0xFFFFF8EC);
+  static const Color orange    = Color(0xFFFF9500);
+  static const Color orangeLt  = Color(0xFFFFF3E5);
 
   static const Color tealLt    = Color(0xFFE0F5F4);
   static const Color blueLt    = Color(0xFFE6F3FB);
@@ -39,6 +41,46 @@ class _C {
   static const List<Color> fabGrad  = [Color(0xFF00A79D), Color(0xFF1A7BAF)];
   static const List<Color> buyGrad  = [Color(0xFF34C759), Color(0xFF1E8E3E)];
   static const List<Color> sellGrad = [Color(0xFFFF8AA8), Color(0xFFFF6B8A)];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ORDER STATUS
+// ─────────────────────────────────────────────────────────────────────────────
+/// The six statuses the DSE order endpoints can return / accept as a filter.
+/// Default filter on page load is 'Pending'.
+const List<String> kOrderStatuses = [
+  'Pending',
+  'Waiting Trade',
+  'Full Filled',
+  'Partially Filled',
+  'Expired',
+  'Rejected',
+];
+
+class _StatusStyle {
+  final Color color;
+  final Color bg;
+  final IconData icon;
+  const _StatusStyle(this.color, this.bg, this.icon);
+}
+
+_StatusStyle _statusStyle(String status) {
+  switch (status) {
+    case 'Full Filled':
+      return const _StatusStyle(_C.green, _C.greenLt, Icons.check_circle_rounded);
+    case 'Partially Filled':
+      return const _StatusStyle(_C.orange, _C.orangeLt, Icons.incomplete_circle_rounded);
+    case 'Pending':
+      return const _StatusStyle(_C.gold, _C.goldLt, Icons.schedule_rounded);
+    case 'Waiting Trade':
+      return const _StatusStyle(_C.blue, _C.blueLt, Icons.hourglass_top_rounded);
+    case 'Expired':
+      return const _StatusStyle(_C.txtHint, _C.border, Icons.timer_off_rounded);
+    case 'Rejected':
+      return const _StatusStyle(_C.red, _C.redLt, Icons.cancel_rounded);
+    default:
+      return const _StatusStyle(_C.txtHint, _C.border, Icons.help_outline_rounded);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -101,8 +143,13 @@ class Order {
 // API SERVICE
 // ─────────────────────────────────────────────────────────────────────────────
 class _OrdersApi {
-  static const _buyUrl  = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetBuyOrders';
-  static const _sellUrl = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetSellOrders';
+  static const _buyUrl  = 'https://bo.tsl.co.tz/DSEAPI/Home/GetBuyOrders';
+  static const _sellUrl = 'https://bo.tsl.co.tz/DSEAPI/Home/GetSellOrders';
+
+  // TODO(security): these are fallback defaults only. Move to SecureStorage
+  // (or better, a backend proxy) — do not ship literal creds in source.
+  static const _fallbackApiUsername = 'User2';
+  static const _fallbackApiPassword = String.fromEnvironment('API_PASSWORD');
 
   static String _fmt(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -113,13 +160,21 @@ class _OrdersApi {
     return nida;
   }
 
+  static Future<(String, String)> _getApiCredentials() async {
+    final username = await SecureStorage.read('api_username') ?? _fallbackApiUsername;
+    final password = await SecureStorage.read('api_password') ?? _fallbackApiPassword;
+    return (username, password);
+  }
+
   static Future<List<Order>> _fetch({
     required String   url,
     required String   type,
     required String   nida,
+    required String   apiUsername,
+    required String   apiPassword,
     required DateTime startDate,
     required DateTime endDate,
-    String orderStatus = '',
+    required String   orderStatus,
   }) async {
     final client = HttpClient();
     client.badCertificateCallback =
@@ -134,6 +189,8 @@ class _OrdersApi {
         ..set('User-Agent',   'DSEApp/1.0 (Flutter; Dart)');
 
       request.write(jsonEncode({
+        'APIUsername': apiUsername,
+        'APIPassword': apiPassword,
         'nidaNumber':  nida,
         'startDate':   _fmt(startDate),
         'endDate':     _fmt(endDate),
@@ -159,11 +216,21 @@ class _OrdersApi {
   static Future<List<Order>> fetchAll({
     required DateTime startDate,
     required DateTime endDate,
+    required String   orderStatus,
   }) async {
     final nida = await _getNida();
+    final (apiUsername, apiPassword) = await _getApiCredentials();
     final results = await Future.wait([
-      _fetch(url: _buyUrl,  type: 'BUY',  nida: nida, startDate: startDate, endDate: endDate),
-      _fetch(url: _sellUrl, type: 'SELL', nida: nida, startDate: startDate, endDate: endDate),
+      _fetch(
+        url: _buyUrl, type: 'BUY', nida: nida,
+        apiUsername: apiUsername, apiPassword: apiPassword,
+        startDate: startDate, endDate: endDate, orderStatus: orderStatus,
+      ),
+      _fetch(
+        url: _sellUrl, type: 'SELL', nida: nida,
+        apiUsername: apiUsername, apiPassword: apiPassword,
+        startDate: startDate, endDate: endDate, orderStatus: orderStatus,
+      ),
     ]);
     final all = [...results[0], ...results[1]];
     all.sort((a, b) => b.orderDate.compareTo(a.orderDate));
@@ -188,7 +255,8 @@ class _OrdersPageState extends State<OrdersPage> {
   List<Order> _orders  = [];
   bool        _loading = true;
   String?     _error;
-  int         _filterIndex = 0;
+  int         _filterIndex  = 0;         // All / Buy / Sell (type filter)
+  String      _statusFilter = 'Pending'; // default status on load
 
   @override
   void initState() {
@@ -203,7 +271,10 @@ class _OrdersPageState extends State<OrdersPage> {
     setState(() { _loading = true; _error = null; });
     try {
       final orders = await _OrdersApi.fetchAll(
-          startDate: _startDate, endDate: _endDate);
+        startDate: _startDate,
+        endDate: _endDate,
+        orderStatus: _statusFilter,
+      );
       setState(() { _orders = orders; _loading = false; });
     } catch (e) {
       setState(() { _loading = false; _error = e.toString(); });
@@ -253,6 +324,13 @@ class _OrdersPageState extends State<OrdersPage> {
         if (_endDate.isBefore(_startDate)) _startDate = _endDate;
       }
     });
+    _fetch();
+  }
+
+  void _onStatusChanged(String status) {
+    if (status == _statusFilter) return;
+    HapticFeedback.selectionClick();
+    setState(() => _statusFilter = status);
     _fetch();
   }
 
@@ -386,13 +464,21 @@ class _OrdersPageState extends State<OrdersPage> {
 
                     const SizedBox(height: 14),
 
-                    // Filter chips
+                    // Type filter chips (All / Buy / Sell)
                     _FilterChips(
                       selected:  _filterIndex,
                       onChanged: (i) {
                         HapticFeedback.selectionClick();
                         setState(() => _filterIndex = i);
                       },
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Status filter dropdown (Pending / Waiting Trade / Full
+                    // Filled / Partially Filled / Expired / Rejected)
+                    _StatusFilterDropdown(
+                      selected:  _statusFilter,
+                      onChanged: _onStatusChanged,
                     ),
                     const SizedBox(height: 14),
                   ]),
@@ -605,7 +691,7 @@ class _SummaryShimmerState extends State<_SummaryShimmer>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FILTER CHIPS
+// TYPE FILTER CHIPS (All / Buy / Sell)
 // ─────────────────────────────────────────────────────────────────────────────
 class _FilterChips extends StatelessWidget {
   final int selected;
@@ -645,6 +731,107 @@ class _FilterChips extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// STATUS FILTER DROPDOWN (Pending / Waiting Trade / Full Filled /
+// Partially Filled / Expired / Rejected)
+// ─────────────────────────────────────────────────────────────────────────────
+class _StatusFilterDropdown extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onChanged;
+  const _StatusFilterDropdown({required this.selected, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _statusStyle(selected);
+
+    return SizedBox(
+      width: double.infinity,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: _C.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _C.border, width: 1.5),
+          boxShadow: [
+            BoxShadow(color: _C.teal.withOpacity(0.06),
+                blurRadius: 8, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: selected,
+            isExpanded: true,
+            icon: const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Icon(Icons.expand_more_rounded,
+                  color: _C.txtHint, size: 20),
+            ),
+            borderRadius: BorderRadius.circular(14),
+            dropdownColor: _C.surface,
+            elevation: 3,
+            style: const TextStyle(
+                color: _C.txtPrim, fontSize: 13, fontWeight: FontWeight.w700),
+            selectedItemBuilder: (context) => kOrderStatuses.map((status) {
+              final s = _statusStyle(status);
+              return Row(children: [
+                Container(
+                  width: 30, height: 30,
+                  decoration: BoxDecoration(
+                    color: s.bg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(s.icon, color: s.color, size: 15),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(status,
+                      style: const TextStyle(
+                          color: _C.txtPrim, fontSize: 13,
+                          fontWeight: FontWeight.w800),
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ]);
+            }).toList(),
+            items: kOrderStatuses.map((status) {
+              final s   = _statusStyle(status);
+              final sel = status == selected;
+              return DropdownMenuItem<String>(
+                value: status,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: sel ? s.bg : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(children: [
+                    Icon(s.icon, color: s.color, size: 16),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(status,
+                          style: TextStyle(
+                              color: sel ? s.color : _C.txtPrim,
+                              fontSize: 13,
+                              fontWeight:
+                              sel ? FontWeight.w800 : FontWeight.w600)),
+                    ),
+                    if (sel)
+                      Icon(Icons.check_rounded, color: s.color, size: 16),
+                  ]),
+                ),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value != null) onChanged(value);
+            },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -771,31 +958,10 @@ class OrderCard extends StatelessWidget {
     final typeBg    = isBuy ? _C.greenLt  : _C.redLt;
     final typeColor = isBuy ? _C.green     : _C.red;
 
-    Color    statusColor;
-    Color    statusBg;
-    IconData statusIcon;
-
-    switch (order.orderStatus) {
-      case 'Full Filled':
-        statusColor = _C.green;
-        statusBg    = _C.greenLt;
-        statusIcon  = Icons.check_circle_rounded;
-        break;
-      case 'Pending':
-        statusColor = _C.gold;
-        statusBg    = _C.goldLt;
-        statusIcon  = Icons.schedule_rounded;
-        break;
-      case 'Expired':
-        statusColor = _C.txtHint;
-        statusBg    = _C.border;
-        statusIcon  = Icons.timer_off_rounded;
-        break;
-      default:
-        statusColor = _C.txtHint;
-        statusBg    = _C.border;
-        statusIcon  = Icons.cancel_rounded;
-    }
+    final statusStyle = _statusStyle(order.orderStatus);
+    final statusColor = statusStyle.color;
+    final statusBg    = statusStyle.bg;
+    final statusIcon  = statusStyle.icon;
 
     final totalStr = order.total
         .toStringAsFixed(0)

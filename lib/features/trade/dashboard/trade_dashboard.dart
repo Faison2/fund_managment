@@ -65,7 +65,7 @@ class Holding {
 // HOLDINGS API
 // ─────────────────────────────────────────────────────────────────────────────
 class _HoldingsApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetInvestorHoldings';
 
   static Future<List<Holding>> fetch() async {
     final nida = await SecureStorage.read('nida_number') ?? '';
@@ -205,7 +205,7 @@ class Portfolio {
 // PORTFOLIO API
 // ─────────────────────────────────────────────────────────────────────────────
 class _PortfolioApi {
-  static const _url = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetPortfolio';
+  static const _url = 'https://bo.tsl.co.tz/DSEAPI/Home/GetPortfolio';
 
   // Same self-healing NIDA resolution used in Market Watch: prefer the
   // verified 'nida_number', fall back to the session 'userNIDA' if the
@@ -267,14 +267,32 @@ class _MonthPoint {
 // ORDERS CHART API
 // ─────────────────────────────────────────────────────────────────────────────
 class _ChartApi {
-  static const _buyUrl  = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetBuyOrders';
-  static const _sellUrl = 'https://portaluat.tsl.co.tz/DSEAPI/Home/GetSellOrders';
+  static const _buyUrl  = 'https://bo.tsl.co.tz/DSEAPI/Home/GetBuyOrders';
+  static const _sellUrl = 'https://bo.tsl.co.tz/DSEAPI/Home/GetSellOrders';
+
+  // TODO(security): these are fallback defaults only, matching the pattern
+  // used in my_orders.dart's _OrdersApi. Move to SecureStorage (or better,
+  // a backend proxy) — do not ship literal creds in source.
+  static const _fallbackApiUsername = 'User2';
+  static const _fallbackApiPassword = String.fromEnvironment('API_PASSWORD');
 
   static String _fmt(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  static Future<(String, String)> _getApiCredentials() async {
+    final username = await SecureStorage.read('api_username') ?? _fallbackApiUsername;
+    final password = await SecureStorage.read('api_password') ?? _fallbackApiPassword;
+    return (username, password);
+  }
+
   static Future<List<Map<String, dynamic>>> _fetchRaw(
-      String url, DateTime start, DateTime end, String nida) async {
+      String url,
+      DateTime start,
+      DateTime end,
+      String nida,
+      String apiUsername,
+      String apiPassword,
+      ) async {
     final client = HttpClient();
     client.badCertificateCallback = (_, __, ___) => true;
     client.connectionTimeout = const Duration(seconds: 15);
@@ -285,6 +303,8 @@ class _ChartApi {
         ..set('Content-Type', 'application/json')
         ..set('User-Agent', 'DSEApp/1.0');
       req.write(jsonEncode({
+        'APIUsername': apiUsername,
+        'APIPassword': apiPassword,
         'nidaNumber': nida,
         'startDate': _fmt(start),
         'endDate': _fmt(end),
@@ -305,13 +325,14 @@ class _ChartApi {
   static Future<List<_MonthPoint>> fetchMonthly(int year) async {
     final nida = await SecureStorage.read('nida_number') ?? '';
     if (nida.isEmpty) throw Exception('NIDA number not set. Please log in again.');
+    final (apiUsername, apiPassword) = await _getApiCredentials();
 
     final start = DateTime(year, 1, 1);
     final end   = DateTime(year, 12, 31);
 
     final results = await Future.wait([
-      _fetchRaw(_buyUrl,  start, end, nida),
-      _fetchRaw(_sellUrl, start, end, nida),
+      _fetchRaw(_buyUrl,  start, end, nida, apiUsername, apiPassword),
+      _fetchRaw(_sellUrl, start, end, nida, apiUsername, apiPassword),
     ]);
 
     final buyCounts  = List<int>.filled(12, 0);
