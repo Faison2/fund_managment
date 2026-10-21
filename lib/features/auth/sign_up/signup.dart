@@ -12,7 +12,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import '../../accounts/individual_account.dart';
 import '../login/view/login.dart';
-import '../email_verification/email_verification.dart';
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
 class RegisterScreen extends StatefulWidget {
@@ -1354,9 +1353,9 @@ class _ExistingClientFlowState extends State<_ExistingClientFlow> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-              icon: const Icon(Icons.mail_outline_rounded,
+              icon: const Icon(Icons.login_rounded,
                   size: 18, color: Colors.white),
-              label: const Text('Verify Email',
+              label: const Text('Go to Login',
                   style: TextStyle(
                       color: Colors.white, fontWeight: FontWeight.w600)),
               style: ElevatedButton.styleFrom(
@@ -1368,8 +1367,7 @@ class _ExistingClientFlowState extends State<_ExistingClientFlow> {
               onPressed: () {
                 Navigator.of(context).pop();
                 Navigator.pushReplacement(context,
-                    MaterialPageRoute(builder: (_) => EmailVerificationScreen(
-                        email: _emailCtrl.text.trim())));
+                    MaterialPageRoute(builder: (_) => const LoginScreen()));
               },
               ),
             ),
