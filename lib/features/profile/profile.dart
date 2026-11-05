@@ -49,7 +49,10 @@ class _PS {
       confirmNewPassword, passwordsDoNotMatch,
       passwordChanged, cancel, submit,
       changingPassword, emailNotFound,
-      currentPasswordHint, newPasswordHint;
+      currentPasswordHint, newPasswordHint,
+      editKyc, bankName, accountNumber, accountHolderName, branch,
+      kycIncompleteTitle, kycIncompleteBody, completeNow,
+      save, saving, kycSaved, kycFieldsRequired;
   const _PS({
     required this.profile,             required this.accountInfo,
     required this.actions,             required this.fullName,
@@ -66,6 +69,12 @@ class _PS {
     required this.submit,              required this.changingPassword,
     required this.emailNotFound,       required this.currentPasswordHint,
     required this.newPasswordHint,
+    required this.editKyc,             required this.bankName,
+    required this.accountNumber,       required this.accountHolderName,
+    required this.branch,              required this.kycIncompleteTitle,
+    required this.kycIncompleteBody,   required this.completeNow,
+    required this.save,                required this.saving,
+    required this.kycSaved,            required this.kycFieldsRequired,
   });
 }
 
@@ -99,6 +108,18 @@ const _psEn = _PS(
   emailNotFound:       'Email not found. Please login again.',
   currentPasswordHint: 'Enter your current password',
   newPasswordHint:     'Enter your new password',
+  editKyc:             'Edit KYC Details',
+  bankName:            'Bank Name',
+  accountNumber:       'Bank Account Number',
+  accountHolderName:   'Bank Account Name',
+  branch:              'Branch',
+  kycIncompleteTitle:  'Your KYC profile is incomplete',
+  kycIncompleteBody:   'Complete your KYC details so your account stays in good standing.',
+  completeNow:         'Complete Now',
+  save:                'Save Changes',
+  saving:              'Saving…',
+  kycSaved:            'KYC details saved.',
+  kycFieldsRequired:   'Please fill in all KYC fields.',
 );
 
 const _psSw = _PS(
@@ -131,6 +152,18 @@ const _psSw = _PS(
   emailNotFound:       'Barua pepe haipatikani. Tafadhali ingia tena.',
   currentPasswordHint: 'Weka nenosiri lako la sasa',
   newPasswordHint:     'Weka nenosiri jipya',
+  editKyc:             'Hariri Taarifa za KYC',
+  bankName:            'Jina la Benki',
+  accountNumber:       'Namba ya Akaunti ya Benki',
+  accountHolderName:   'Jina la Akaunti ya Benki',
+  branch:              'Tawi',
+  kycIncompleteTitle:  'Taarifa zako za KYC hazijakamilika',
+  kycIncompleteBody:   'Kamilisha taarifa zako za KYC ili akaunti yako iendelee kuwa sawa.',
+  completeNow:         'Kamilisha Sasa',
+  save:                'Hifadhi Mabadiliko',
+  saving:              'Inahifadhi…',
+  kycSaved:            'Taarifa za KYC zimehifadhiwa.',
+  kycFieldsRequired:   'Tafadhali jaza sehemu zote za KYC.',
 );
 
 // ── ProfileScreen ─────────────────────────────────────────────────────────────
@@ -146,6 +179,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   Map<String, dynamic>? _userData;
   String? _accountStatus;
   String? _nida;
+
+  // Bank/account KYC fields — not returned by UserBasicDetails, so they are
+  // kept locally (SecureStorage) until a backend update endpoint exists.
+  Map<String, String> _kycExtra = {
+    'Bank': '', 'AccountNo': '', 'AccountName': '', 'Branch': '',
+  };
 
   late AnimationController _fadeController;
   late AnimationController _shimmerController;
@@ -240,7 +279,34 @@ class _ProfileScreenState extends State<ProfileScreen>
             await SecureStorage.write('userEmail', email);
             await SecureStorage.write('user_email', email);
           }
-          setState(() { _userData = userData; _isLoading = false; });
+
+          // Overlay locally-edited KYC values (saved via Edit KYC) over the
+          // API response, and pull in the bank fields the API doesn't return.
+          final nameOverride  = await SecureStorage.read('user_fullname');
+          final mobileOverride= await SecureStorage.read('user_mobile');
+          final addrOverride  = await SecureStorage.read('user_address');
+          if (nameOverride != null && nameOverride.trim().isNotEmpty) {
+            userData['Names'] = nameOverride;
+          }
+          if (mobileOverride != null && mobileOverride.trim().isNotEmpty) {
+            userData['Mobile'] = mobileOverride;
+          }
+          if (addrOverride != null && addrOverride.trim().isNotEmpty) {
+            userData['Add_1'] = addrOverride;
+          }
+
+          final kycExtra = {
+            'Bank':        await SecureStorage.read('user_bank')        ?? '',
+            'AccountNo':   await SecureStorage.read('user_accountNo')   ?? '',
+            'AccountName': await SecureStorage.read('user_accountName') ?? '',
+            'Branch':      await SecureStorage.read('user_branch')      ?? '',
+          };
+
+          setState(() {
+            _userData  = userData;
+            _kycExtra  = kycExtra;
+            _isLoading = false;
+          });
           _fadeController.forward();
         } else {
           setState(() {
@@ -257,6 +323,68 @@ class _ProfileScreenState extends State<ProfileScreen>
     } catch (e) {
       setState(() { _errorMessage = 'Error: $e'; _isLoading = false; });
     }
+  }
+
+  // ── KYC completeness ──────────────────────────────────────────────────────
+  List<String> _missingKycLabels(_PS s) {
+    final missing = <String>[];
+    void check(String? v, String label) {
+      if (v == null || v.trim().isEmpty) missing.add(label);
+    }
+    check(_userData?['Names'] as String?,  s.fullName);
+    check(_userData?['Email'] as String?,  s.email);
+    check(_userData?['Mobile'] as String?, s.mobile);
+    check(_userData?['Add_1'] as String?,  s.address);
+    check(_kycExtra['Bank'],        s.bankName);
+    check(_kycExtra['AccountNo'],   s.accountNumber);
+    check(_kycExtra['AccountName'], s.accountHolderName);
+    check(_kycExtra['Branch'],      s.branch);
+    return missing;
+  }
+
+  Widget _buildKycBanner(_PS s) {
+    final missing = _missingKycLabels(s);
+    if (missing.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.orange.withOpacity(0.10),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.orange.withOpacity(0.35)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.warning_amber_rounded,
+              color: Colors.orange, size: 22),
+          const SizedBox(width: 12),
+          Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.kycIncompleteTitle, style: TextStyle(fontSize: 14,
+                fontWeight: FontWeight.w700, color: _txtP)),
+            const SizedBox(height: 4),
+            Text(s.kycIncompleteBody, style: TextStyle(fontSize: 12,
+                color: _txtS, height: 1.4)),
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: () => _showEditKycDialog(),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.orange,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(s.completeNow, style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+              ),
+            ),
+          ])),
+        ]),
+      ),
+    );
   }
 
   // ── Change password dialog ────────────────────────────────────────────────
@@ -383,6 +511,303 @@ class _ProfileScreenState extends State<ProfileScreen>
       ),
     );
   }
+
+  // ── Edit KYC dialog ────────────────────────────────────────────────────────
+  void _showEditKycDialog() {
+    final s      = _sNow;
+    final card   = _cardNow;
+    final border = _borderNow;
+    final txtP   = _txtPNow;
+    final txtS   = _txtSNow;
+    final txtH   = _txtHNow;
+    final isDark = _darkNow;
+
+    final nameCtrl    = TextEditingController(text: _userData?['Names']  as String? ?? '');
+    final emailCtrl   = TextEditingController(text: _userData?['Email']  as String? ?? '');
+    final mobileCtrl  = TextEditingController(text: _userData?['Mobile'] as String? ?? '');
+    final addrCtrl    = TextEditingController(text: _userData?['Add_1']  as String? ?? '');
+    final bankCtrl    = TextEditingController(text: _kycExtra['Bank']        ?? '');
+    final accNoCtrl   = TextEditingController(text: _kycExtra['AccountNo']   ?? '');
+    final accNameCtrl = TextEditingController(text: _kycExtra['AccountName'] ?? '');
+    final branchCtrl  = TextEditingController(text: _kycExtra['Branch']      ?? '');
+    bool isSubmitting = false;
+    String? dialogError;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+
+          Future<void> handleSave() async {
+            final fields = [nameCtrl, emailCtrl, mobileCtrl, addrCtrl,
+                bankCtrl, accNoCtrl, accNameCtrl, branchCtrl];
+            if (fields.any((c) => c.text.trim().isEmpty)) {
+              setDialogState(() => dialogError = s.kycFieldsRequired);
+              return;
+            }
+            setDialogState(() { isSubmitting = true; dialogError = null; });
+
+            try {
+              await SecureStorage.write('user_fullname', nameCtrl.text.trim());
+              await SecureStorage.write('userEmail',      emailCtrl.text.trim());
+              await SecureStorage.write('user_email',     emailCtrl.text.trim());
+              await SecureStorage.write('user_mobile',    mobileCtrl.text.trim());
+              await SecureStorage.write('user_address',   addrCtrl.text.trim());
+              await SecureStorage.write('user_bank',        bankCtrl.text.trim());
+              await SecureStorage.write('user_accountNo',   accNoCtrl.text.trim());
+              await SecureStorage.write('user_accountName', accNameCtrl.text.trim());
+              await SecureStorage.write('user_branch',      branchCtrl.text.trim());
+
+              // TODO(backend): the FMS API has no Update/Edit-KYC endpoint yet
+              // (see API_DOCUMENTATION.md). Once one exists, POST these same
+              // fields to it here instead of only persisting them locally.
+
+              setDialogState(() => isSubmitting = false);
+              Navigator.of(ctx).pop();
+
+              setState(() {
+                _userData = {
+                  ...(_userData ?? {}),
+                  'Names':  nameCtrl.text.trim(),
+                  'Email':  emailCtrl.text.trim(),
+                  'Mobile': mobileCtrl.text.trim(),
+                  'Add_1':  addrCtrl.text.trim(),
+                };
+                _kycExtra = {
+                  'Bank':        bankCtrl.text.trim(),
+                  'AccountNo':   accNoCtrl.text.trim(),
+                  'AccountName': accNameCtrl.text.trim(),
+                  'Branch':      branchCtrl.text.trim(),
+                };
+              });
+
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(s.kycSaved,
+                      style: TextStyle(color: TSLColors.white)),
+                  backgroundColor: _teal,
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ));
+              }
+            } catch (e) {
+              AppLogger.error('Edit KYC save failed', e);
+              setDialogState(() {
+                dialogError  = 'Could not save KYC details. Please try again.';
+                isSubmitting = false;
+              });
+            }
+          }
+
+          return _buildKycDialog(
+            ctx: ctx, s: s,
+            card: card, border: border,
+            txtP: txtP, txtS: txtS, txtH: txtH,
+            isDark: isDark,
+            nameCtrl: nameCtrl, emailCtrl: emailCtrl,
+            mobileCtrl: mobileCtrl, addrCtrl: addrCtrl,
+            bankCtrl: bankCtrl, accNoCtrl: accNoCtrl,
+            accNameCtrl: accNameCtrl, branchCtrl: branchCtrl,
+            isSubmitting: isSubmitting, dialogError: dialogError,
+            onSave: handleSave,
+          );
+        },
+      ),
+    );
+  }
+
+  static Widget _buildKycDialog({
+    required BuildContext ctx,
+    required _PS s,
+    required Color card, required Color border,
+    required Color txtP, required Color txtS, required Color txtH,
+    required bool isDark,
+    required TextEditingController nameCtrl,
+    required TextEditingController emailCtrl,
+    required TextEditingController mobileCtrl,
+    required TextEditingController addrCtrl,
+    required TextEditingController bankCtrl,
+    required TextEditingController accNoCtrl,
+    required TextEditingController accNameCtrl,
+    required TextEditingController branchCtrl,
+    required bool isSubmitting, required String? dialogError,
+    required Future<void> Function() onSave,
+  }) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: card,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: TSLColors.teal.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.badge_outlined,
+                    color: TSLColors.teal, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(s.editKyc,
+                    style: TextStyle(fontSize: 17,
+                        fontWeight: FontWeight.bold, color: txtP)),
+                Text('Update your KYC information',
+                    style: TextStyle(fontSize: 11, color: txtH)),
+              ])),
+              GestureDetector(
+                onTap: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                      color: border, borderRadius: BorderRadius.circular(8)),
+                  child: Icon(Icons.close_rounded, size: 16, color: txtS),
+                ),
+              ),
+            ]),
+
+            const SizedBox(height: 24),
+
+            if (dialogError != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.red.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.red.withOpacity(0.25)),
+                ),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.error_outline_rounded,
+                          color: Colors.redAccent, size: 17),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(dialogError!,
+                          style: const TextStyle(fontSize: 13,
+                              color: Colors.redAccent, height: 1.45))),
+                    ]),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            for (final field in [
+              (s.fullName,          nameCtrl),
+              (s.email,             emailCtrl),
+              (s.mobile,            mobileCtrl),
+              (s.address,           addrCtrl),
+              (s.bankName,          bankCtrl),
+              (s.accountNumber,     accNoCtrl),
+              (s.accountHolderName, accNameCtrl),
+              (s.branch,            branchCtrl),
+            ]) ...[
+              _pwLabelStatic(field.$1, txtH),
+              const SizedBox(height: 6),
+              _textFieldStatic(
+                controller: field.$2, enabled: !isSubmitting,
+                isDark: isDark, border: border, txtP: txtP, txtH: txtH,
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            const SizedBox(height: 12),
+
+            Row(children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+                  child: Container(
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: border, width: 1.5),
+                    ),
+                    child: Center(child: Text(s.cancel,
+                        style: TextStyle(fontSize: 14,
+                            fontWeight: FontWeight.w600, color: txtS))),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: GestureDetector(
+                  onTap: isSubmitting ? null : onSave,
+                  child: Container(
+                    height: 50,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(
+                          colors: [TSLColors.teal, TSLColors.blue]),
+                      boxShadow: [BoxShadow(
+                          color: TSLColors.teal.withOpacity(0.35),
+                          blurRadius: 14, offset: const Offset(0, 6))],
+                    ),
+                    child: Center(
+                      child: isSubmitting
+                          ? Row(mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(width: 16, height: 16,
+                                child: CircularProgressIndicator(
+                                    color: TSLColors.white, strokeWidth: 2)),
+                            const SizedBox(width: 10),
+                            Text(s.saving,
+                                style: TextStyle(fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: TSLColors.white)),
+                          ])
+                          : Text(s.save,
+                          style: TextStyle(fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: TSLColors.white,
+                              letterSpacing: 0.4)),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _textFieldStatic({
+    required TextEditingController controller,
+    required bool enabled,
+    required bool isDark,
+    required Color border,
+    required Color txtP,
+    required Color txtH,
+  }) => Container(
+    decoration: BoxDecoration(
+      color: isDark
+          ? TSLColors.darkCard2.withOpacity(0.8)
+          : TSLColors.lightBg.withOpacity(0.6),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: border),
+    ),
+    child: TextField(
+      controller: controller,
+      enabled: enabled,
+      style: TextStyle(fontSize: 14, color: txtP),
+      decoration: InputDecoration(
+        border: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16, vertical: 14),
+      ),
+    ),
+  );
 
   // ── Password dialog widget ────────────────────────────────────────────────
   static Widget _buildPasswordDialog({
@@ -730,6 +1155,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         physics: const BouncingScrollPhysics(),
         child: Column(children: [
           _buildHeroHeader(s),
+          _buildKycBanner(s),
           const SizedBox(height: 12),
           _buildQuickStats(s),
           const SizedBox(height: 28),
@@ -881,6 +1307,14 @@ class _ProfileScreenState extends State<ProfileScreen>
       _InfoField(Icons.phone_outlined,            s.mobile,      _userData?['Mobile'] ?? s.notProvided, _teal),
       _InfoField(Icons.badge_outlined,            'NIDA Number', _nida                ?? s.notProvided, _accent),
       _InfoField(Icons.location_on_outlined,      s.address,     _userData?['Add_1']  ?? s.notProvided, _accent),
+      _InfoField(Icons.account_balance_outlined,  s.bankName,
+          _kycExtra['Bank']?.isNotEmpty == true ? _kycExtra['Bank']! : s.notProvided, _teal),
+      _InfoField(Icons.pin_outlined,               s.accountNumber,
+          _kycExtra['AccountNo']?.isNotEmpty == true ? _kycExtra['AccountNo']! : s.notProvided, _accent),
+      _InfoField(Icons.badge_outlined,            s.accountHolderName,
+          _kycExtra['AccountName']?.isNotEmpty == true ? _kycExtra['AccountName']! : s.notProvided, _teal),
+      _InfoField(Icons.alt_route_outlined,        s.branch,
+          _kycExtra['Branch']?.isNotEmpty == true ? _kycExtra['Branch']! : s.notProvided, _accent),
     ];
 
     return Padding(
@@ -941,15 +1375,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget _buildActions(_PS s) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 20),
     child: Column(children: [
-      _primaryButton(s.editProfile, () =>
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(s.editComingSoon,
-                style: TextStyle(color: TSLColors.white)),
-            backgroundColor: _teal,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-          ))),
+      _primaryButton(s.editKyc, _showEditKycDialog),
       const SizedBox(height: 12),
       _changePasswordButton(s),
       const SizedBox(height: 12),

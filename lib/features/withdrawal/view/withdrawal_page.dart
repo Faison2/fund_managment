@@ -29,7 +29,8 @@ class _WS {
       cancel, confirm, withdrawalRequested, requestFailed,
       done, tryAgain, fund, amount, phone,
       failedLoadFunds, retry, networkError,
-      noFunds, notSet, redeemingFor;
+      noFunds, notSet, redeemingFor,
+      redemptionReason, redemptionReasonHint;
   const _WS({
     required this.withdrawFunds,     required this.withdrawSubtitle,
     required this.selectFund,        required this.enterAmount,
@@ -44,6 +45,7 @@ class _WS {
     required this.failedLoadFunds,   required this.retry,
     required this.networkError,      required this.noFunds,
     required this.notSet,            required this.redeemingFor,
+    required this.redemptionReason,  required this.redemptionReasonHint,
   });
 }
 
@@ -73,6 +75,8 @@ const _wsEn = _WS(
   noFunds:             'No funds available',
   notSet:              'Not set',
   redeemingFor:        'Redeeming for',
+  redemptionReason:        'Redemption Reason',
+  redemptionReasonHint:    'Enter reason for withdrawal',
 );
 
 const _wsSw = _WS(
@@ -101,6 +105,8 @@ const _wsSw = _WS(
   noFunds:             'Hakuna fedha zinazopatikana',
   notSet:              'Haijawekwa',
   redeemingFor:        'Unatoa kwa ajili ya',
+  redemptionReason:        'Sababu ya Kutoa',
+  redemptionReasonHint:    'Ingiza sababu ya kutoa fedha',
 );
 
 // ── WithdrawalPage ────────────────────────────────────────────────────────────
@@ -123,6 +129,7 @@ class WithdrawalPage extends StatefulWidget {
 
 class _WithdrawalPageState extends State<WithdrawalPage> {
   final TextEditingController _amountController = TextEditingController();
+  final TextEditingController _reasonController = TextEditingController();
   String _selectedCurrency = 'TZS';
 
   String _cdsNumber   = '';
@@ -166,6 +173,7 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
   @override
   void dispose() {
     _amountController.dispose();
+    _reasonController.dispose();
     super.dispose();
   }
 
@@ -246,6 +254,7 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
           'PhoneNumber': _phoneNumber,
           'Fund':        _selectedFund!.fundingName ?? '',
           'Amount':      _amountController.text,
+          'WithdrawalReason': _reasonController.text,
         }),
       );
       final data = jsonDecode(res.body);
@@ -307,6 +316,9 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
                 _dRow(s.fund,   fund,  txtP, txtS, border),
                 _dRow(s.amount, amt,   txtP, txtS, border),
                 _dRow(s.phone,  phone, txtP, txtS, border),
+                if (_reasonController.text.trim().isNotEmpty)
+                  _dRow(s.redemptionReason, _reasonController.text.trim(),
+                      txtP, txtS, border),
                 const SizedBox(height: 12),
                 Text(s.confirmDetails,
                     style: TextStyle(color: txtS, fontSize: 12, height: 1.4)),
@@ -722,6 +734,35 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
                         ),
                       )),
                     ]),
+
+                    const SizedBox(height: 20),
+
+                    // ── Redemption reason ──────────────────────────────────
+                    _secLabel(s.redemptionReason, txtH),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _reasonController,
+                      style: TextStyle(fontSize: 14,
+                          fontWeight: FontWeight.w600, color: txtP),
+                      scrollPadding:
+                      EdgeInsets.only(bottom: bottomInset + 80),
+                      decoration: InputDecoration(
+                        hintText: s.redemptionReasonHint,
+                        hintStyle: TextStyle(color: txtH, fontSize: 13),
+                        filled: true, fillColor: inputBg,
+                        border: OutlineInputBorder(
+                            borderSide: BorderSide(color: border),
+                            borderRadius: BorderRadius.circular(14)),
+                        enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: border),
+                            borderRadius: BorderRadius.circular(14)),
+                        focusedBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: orange, width: 2),
+                            borderRadius: BorderRadius.circular(14)),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14),
+                      ),
+                    ),
 
                     const SizedBox(height: 20),
 
