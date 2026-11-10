@@ -76,7 +76,7 @@ const _wsEn = _WS(
   notSet:              'Not set',
   redeemingFor:        'Redeeming for',
   redemptionReason:        'Redemption Reason',
-  redemptionReasonHint:    'Enter reason for withdrawal',
+  redemptionReasonHint:    'Select reason for withdrawal',
 );
 
 const _wsSw = _WS(
@@ -106,7 +106,7 @@ const _wsSw = _WS(
   notSet:              'Haijawekwa',
   redeemingFor:        'Unatoa kwa ajili ya',
   redemptionReason:        'Sababu ya Kutoa',
-  redemptionReasonHint:    'Ingiza sababu ya kutoa fedha',
+  redemptionReasonHint:    'Chagua sababu ya kutoa fedha',
 );
 
 // ── WithdrawalPage ────────────────────────────────────────────────────────────
@@ -127,9 +127,39 @@ class WithdrawalPage extends StatefulWidget {
   @override State<WithdrawalPage> createState() => _WithdrawalPageState();
 }
 
+// Redemption reason options, in English and Swahili, aligned by index.
+// The English label is always what's sent to the backend, regardless of
+// the locale the user is viewing the app in — this keeps the stored
+// reason consistent no matter which language was active when selected.
+const List<String> _reasonOptionsEn = [
+  'Personal financial requirements',
+  'Emergency financial needs',
+  'Business funding requirements',
+  'Investment portfolio restructuring',
+  'Purchase of property',
+  'Education expenses',
+  'Debt settlement',
+  'Profit realization',
+  'Retirement needs',
+  'Other personal financial obligations',
+];
+
+const List<String> _reasonOptionsSw = [
+  'Mahitaji ya kifedha ya kibinafsi',
+  'Mahitaji ya dharura ya kifedha',
+  'Mahitaji ya ufadhili wa biashara',
+  'Urekebishaji wa mkoba wa uwekezaji',
+  'Ununuzi wa mali isiyohamishika',
+  'Gharama za elimu',
+  'Ulipaji wa madeni',
+  'Uhalisishaji wa faida',
+  'Mahitaji ya kustaafu',
+  'Majukumu mengine ya kifedha ya kibinafsi',
+];
+
 class _WithdrawalPageState extends State<WithdrawalPage> {
   final TextEditingController _amountController = TextEditingController();
-  final TextEditingController _reasonController = TextEditingController();
+  int? _selectedReasonIndex;
   String _selectedCurrency = 'TZS';
 
   String _cdsNumber   = '';
@@ -173,7 +203,6 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
   @override
   void dispose() {
     _amountController.dispose();
-    _reasonController.dispose();
     super.dispose();
   }
 
@@ -254,7 +283,9 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
           'PhoneNumber': _phoneNumber,
           'Fund':        _selectedFund!.fundingName ?? '',
           'Amount':      _amountController.text,
-          'WithdrawalReason': _reasonController.text,
+          'WithdrawalReason': _selectedReasonIndex != null
+              ? _reasonOptionsEn[_selectedReasonIndex!]
+              : '',
         }),
       );
       final data = jsonDecode(res.body);
@@ -316,8 +347,11 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
                 _dRow(s.fund,   fund,  txtP, txtS, border),
                 _dRow(s.amount, amt,   txtP, txtS, border),
                 _dRow(s.phone,  phone, txtP, txtS, border),
-                if (_reasonController.text.trim().isNotEmpty)
-                  _dRow(s.redemptionReason, _reasonController.text.trim(),
+                if (_selectedReasonIndex != null)
+                  _dRow(s.redemptionReason,
+                      s == _wsSw
+                          ? _reasonOptionsSw[_selectedReasonIndex!]
+                          : _reasonOptionsEn[_selectedReasonIndex!],
                       txtP, txtS, border),
                 const SizedBox(height: 12),
                 Text(s.confirmDetails,
@@ -740,27 +774,32 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
                     // ── Redemption reason ──────────────────────────────────
                     _secLabel(s.redemptionReason, txtH),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: _reasonController,
-                      style: TextStyle(fontSize: 14,
-                          fontWeight: FontWeight.w600, color: txtP),
-                      scrollPadding:
-                      EdgeInsets.only(bottom: bottomInset + 80),
-                      decoration: InputDecoration(
-                        hintText: s.redemptionReasonHint,
-                        hintStyle: TextStyle(color: txtH, fontSize: 13),
-                        filled: true, fillColor: inputBg,
-                        border: OutlineInputBorder(
-                            borderSide: BorderSide(color: border),
-                            borderRadius: BorderRadius.circular(14)),
-                        enabledBorder: OutlineInputBorder(
-                            borderSide: BorderSide(color: border),
-                            borderRadius: BorderRadius.circular(14)),
-                        focusedBorder: OutlineInputBorder(
-                            borderSide: BorderSide(color: orange, width: 2),
-                            borderRadius: BorderRadius.circular(14)),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14),
+                    _dropdown(bg: inputBg, border: border,
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          value: _selectedReasonIndex,
+                          isExpanded: true,
+                          dropdownColor: cardBg,
+                          icon: Icon(Icons.keyboard_arrow_down_rounded,
+                              color: txtS),
+                          hint: Text(s.redemptionReasonHint,
+                              style: TextStyle(fontSize: 14,
+                                  fontWeight: FontWeight.w500, color: txtH)),
+                          items: List.generate(_reasonOptionsEn.length,
+                              (i) => DropdownMenuItem<int>(
+                            value: i,
+                            child: Text(
+                              s == _wsSw
+                                  ? _reasonOptionsSw[i]
+                                  : _reasonOptionsEn[i],
+                              style: TextStyle(fontWeight: FontWeight.w600,
+                                  fontSize: 14, color: txtP),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )),
+                          onChanged: (i) =>
+                              setState(() => _selectedReasonIndex = i),
+                        ),
                       ),
                     ),
 
