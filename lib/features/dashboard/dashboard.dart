@@ -12,6 +12,7 @@ import '../profile/profile.dart';
 import '../trade/dashboard/trade_dashboard.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
+import '../festive/festive_season.dart';
 import 'drawer.dart';
 import 'homescreen.dart';
 
@@ -243,6 +244,11 @@ class _DashboardScreenState extends State<DashboardScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(children: [
+                  if (FestiveSeason.decorationsOn())
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Text('🎄', style: TextStyle(fontSize: 15)),
+                    ),
                   Expanded(child: Text(_userName,
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
                           color: _txtPrim),

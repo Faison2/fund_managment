@@ -11,6 +11,8 @@ import '../../constants/constants.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
 import '../deposits/view/deposits.dart';
+import '../festive/festive_season.dart';
+import '../festive/festive_widgets.dart';
 import '../funds/repository/repository.dart';
 import '../funds/model/sub_account.dart';
 import '../funds/view/fund.dart';
@@ -666,6 +668,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+
+                // Seasonal greeting — present only between 1 Dec and 3 Jan.
+                if (FestiveSeason.decorationsOn())
+                  ChristmasBanner(
+                    isDark: dark,
+                    isSwahili: context.read<LocaleProvider>().isSwahili,
+                  ),
 
                 _buildPortfolioSection(dark, txtP, txtS, s),
                 const SizedBox(height: 0),

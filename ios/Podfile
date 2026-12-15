@@ -39,5 +39,16 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+
+    # flutter_additional_ios_build_settings only lifts a pod to Flutter's own
+    # minimum, so pods that declare an older target (some are still on 9.0)
+    # keep it and Xcode 15+ refuses the build. Force every configuration to
+    # the platform minimum declared at the top of this file.
+    target.build_configurations.each do |config|
+      current = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f
+      if current < 15.0
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      end
+    end
   end
 end

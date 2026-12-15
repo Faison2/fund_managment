@@ -6,6 +6,7 @@ import 'package:tsl/constants/app_logger.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:tsl/features/festive/festive_layer.dart';
 import 'package:tsl/features/splash_screen/initial_splash.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:tsl/provider/locale_provider.dart';
@@ -172,13 +173,16 @@ class NotificationService {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform, // ← FIXED
-  );
-
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-
-  await NotificationService.initialize();
+  // Firebase core only — it is fast, local, and everything else needs it.
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  } catch (e, st) {
+    AppLogger.error('Firebase init failed — continuing without push', e);
+    debugPrintStack(stackTrace: st);
+  }
 
   runApp(
     MultiProvider(
@@ -189,6 +193,20 @@ void main() async {
       child: const TSLApp(),
     ),
   );
+
+  // Notification setup runs *after* the first frame, never before it.
+  //
+  // requestPermission() blocks until the user answers the system dialog, and
+  // the APNS wait below it costs up to 5s more. Awaiting all that ahead of
+  // runApp() means no frame is drawn until it finishes — and iOS kills an app
+  // that takes too long to render its first frame (Android has no such
+  // watchdog, which is why this only ever showed up on iOS).
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    NotificationService.initialize().catchError((Object e, StackTrace st) {
+      AppLogger.error('Notification setup failed — push disabled', e);
+      debugPrintStack(stackTrace: st);
+    });
+  });
 }
 
 // ── Root app widget ───────────────────────────────────────────────────────────
@@ -219,7 +237,9 @@ class TSLApp extends StatelessWidget {
           DeviceOrientation.portraitUp,
           DeviceOrientation.portraitDown,
         ]);
-        return child!;
+        // Seasonal snow + the 1 January fireworks greeting, app-wide.
+        // Self-disabling outside 1 Dec – 3 Jan (see FestiveSeason).
+        return FestiveLayer(child: child!);
       },
     );
   }
