@@ -36,19 +36,22 @@ static const Environment currentEnvironment = Environment.uat;
 ```
 
 #### To Update Credentials
-Edit `lib/config/environment_config.dart` lines 14-22:
+Credentials are **not** stored in source. They are injected at build time via
+`--dart-define` and read with `String.fromEnvironment`, so nothing secret is
+committed to git.
 
-```dart
-static const Map<Environment, String> apiUsernames = {
-  Environment.uat: 'User2',
-  Environment.production: 'YOUR_PROD_USERNAME_HERE', // Update this
-};
+```bash
+flutter run \
+  --dart-define=API_PASSWORD=<password> \
+  --dart-define=NIDA_API_KEY=<nida-key>
 
-static const Map<Environment, String> apiPasswords = {
-  Environment.uat: 'YOUR_UAT_PASSWORD_HERE',
-  Environment.production: 'YOUR_PROD_PASSWORD_HERE', // Update this
-};
+flutter build apk --release \
+  --dart-define=API_PASSWORD=<password> \
+  --dart-define=NIDA_API_KEY=<nida-key>
 ```
+
+If a value is missing, `EnvironmentConfig.apiPassword` / `.nidaApiKey` throw a
+`StateError` naming the absent define rather than sending an empty credential.
 
 ### Files Modified
 1. **`lib/config/environment_config.dart`** - NEW: Centralized environment configuration

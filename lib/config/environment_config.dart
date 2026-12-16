@@ -32,8 +32,17 @@ class EnvironmentConfig {
 
   static String get apiBaseUrl => apiBaseUrls[currentEnvironment]!;
   static String get apiUsername => apiUsernames[currentEnvironment]!;
-  static String get apiPassword => apiPasswords[currentEnvironment]!;
+  static String get apiPassword => _require(apiPasswords[currentEnvironment]!, 'API_PASSWORD');
   static String get nidaBaseUrl => nidaBaseUrls[currentEnvironment]!;
-  static String get nidaApiKey => nidaApiKeys[currentEnvironment]!;
+  static String get nidaApiKey => _require(nidaApiKeys[currentEnvironment]!, 'NIDA_API_KEY');
   static String get environmentName => currentEnvironment.toString().split('.').last.toUpperCase();
+
+  /// Credentials come from --dart-define at build time. Fail loudly when one is
+  /// missing instead of silently sending an empty value to the API.
+  static String _require(String value, String name) {
+    if (value.isEmpty) {
+      throw StateError('Missing $name. Pass it at build time: --dart-define=$name=<value>');
+    }
+    return value;
+  }
 }
