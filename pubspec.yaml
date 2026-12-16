@@ -1,8 +1,8 @@
 name: tsl
 description: "A new Flutter project."
 publish_to: 'none'
-version: 1.0.15
-#version: 1.0.1+18
+#version: 1.0.16
+version: 1.0.1+19
 
 environment:
   sdk: ^3.8.1

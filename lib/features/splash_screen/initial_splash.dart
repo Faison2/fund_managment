@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../festive/festive_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tsl/features/splash_screen/splash.dart';
 import '../auth/login/view/login.dart';
@@ -250,7 +251,7 @@ class _InitialSplashScreenState extends State<InitialSplashScreen>
                               ).createShader(rect),
                               child: child!,
                             ),
-                            child: Image.asset("assets/logo.png"),
+                            child: const FestiveLogo(child: Image(image: AssetImage("assets/logo.png"))),
                           ),
                         ),
                       ]),

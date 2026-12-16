@@ -66,6 +66,34 @@ class FestiveSeason {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefKey);
   }
+
+  // ── Login greeting "seen" gate ───────────────────────────────────────────
+  // The Christmas greeting is a once-per-season welcome, not a daily one, so
+  // it is keyed by the season rather than the date. A season that starts in
+  // December and runs into January is filed under the December year, so
+  // signing in on 2 January does not re-show a greeting seen on 28 December.
+  static const String _greetingKey = 'festive_greeting_shown_for';
+
+  static int seasonYear([DateTime? at]) {
+    final d = at ?? DateTime.now();
+    return d.month == _startMonth ? d.year : d.year - 1;
+  }
+
+  static Future<bool> greetingAlreadyShown([DateTime? at]) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_greetingKey) == seasonYear(at);
+  }
+
+  static Future<void> markGreetingShown([DateTime? at]) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_greetingKey, seasonYear(at));
+  }
+
+  /// Clears the gate so the login greeting shows again (handy while testing).
+  static Future<void> resetGreeting() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_greetingKey);
+  }
 }
 
 // ── Localised festive copy ───────────────────────────────────────────────────
@@ -74,13 +102,19 @@ class FestiveStrings {
       christmasSub,
       happyNewYear,
       newYearSub,
-      tapToClose;
+      tapToClose,
+      greetingTitle,
+      greetingBody,
+      greetingDismiss;
   const FestiveStrings({
     required this.merryChristmas,
     required this.christmasSub,
     required this.happyNewYear,
     required this.newYearSub,
     required this.tapToClose,
+    required this.greetingTitle,
+    required this.greetingBody,
+    required this.greetingDismiss,
   });
 
   static const en = FestiveStrings(
@@ -89,6 +123,11 @@ class FestiveStrings {
     happyNewYear: 'Happy New Year',
     newYearSub: 'Here’s to a prosperous year of investing',
     tapToClose: 'Tap anywhere to continue',
+    greetingTitle: 'Merry Christmas',
+    greetingBody:
+        'We wish you a Merry Christmas and a Happy New Year. Thank you for '
+        'investing with TSL this year.',
+    greetingDismiss: 'Continue',
   );
 
   static const sw = FestiveStrings(
@@ -97,6 +136,11 @@ class FestiveStrings {
     happyNewYear: 'Heri ya Mwaka Mpya',
     newYearSub: 'Tunakutakia mwaka wa mafanikio katika uwekezaji',
     tapToClose: 'Gusa mahali popote kuendelea',
+    greetingTitle: 'Krismasi Njema',
+    greetingBody:
+        'Tunakutakia Krismasi Njema na Heri ya Mwaka Mpya. Asante kwa '
+        'kuwekeza nasi TSL mwaka huu.',
+    greetingDismiss: 'Endelea',
   );
 
   static FestiveStrings of(bool isSwahili) => isSwahili ? sw : en;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../festive/festive_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
@@ -108,6 +109,18 @@ class _DashboardScreenState extends State<DashboardScreen>
     _fabController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
     _fabScale = CurvedAnimation(parent: _fabController, curve: Curves.elasticOut);
+
+    // Seasonal welcome, once per season, the first time the dashboard opens
+    // after signing in. Deferred to after the first frame so the dashboard is
+    // painted behind it rather than the dialog appearing over a blank screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ChristmasGreetingDialog.maybeShow(
+        context,
+        isDark: context.read<ThemeProvider>().isDark,
+        isSwahili: context.read<LocaleProvider>().isSwahili,
+      );
+    });
   }
 
   @override

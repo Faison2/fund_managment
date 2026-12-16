@@ -2,7 +2,6 @@
 //
 // Mounted once from MaterialApp.builder, so every screen inherits the season:
 //   • snowfall while the Christmas window is open (1 Dec → 3 Jan)
-//   • blinking string lights across the top of every screen, same window
 //   • the fireworks greeting on 1 January, once per day
 //
 // It re-checks the clock every minute, so the decorations switch themselves
@@ -16,7 +15,6 @@ import 'package:provider/provider.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
 import 'festive_season.dart';
-import 'festive_widgets.dart';
 import 'fireworks.dart';
 import 'snowfall.dart';
 
@@ -83,12 +81,8 @@ class _FestiveLayerState extends State<FestiveLayer> {
         fit: StackFit.expand,
         children: [
           widget.child,
-          if (_decorations) ...[
+          if (_decorations)
             Positioned.fill(child: SnowfallOverlay(isDark: isDark)),
-            // Strung across the top edge, above the snow so the bulbs stay
-            // crisp, and below the fireworks so the greeting owns the screen.
-            Positioned.fill(child: FestiveTopLights(isDark: isDark)),
-          ],
           if (_showFireworks)
             Positioned.fill(
               child: FireworksCelebration(

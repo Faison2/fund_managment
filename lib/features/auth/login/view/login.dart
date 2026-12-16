@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../festive/festive_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:tsl/features/auth/sign_up/signup.dart';
 import '../../../accounts/individual_account.dart';
@@ -234,7 +235,7 @@ class _LoginScreenState extends State<LoginScreen>
             ],
           ),
           padding: const EdgeInsets.all(16),
-          child: Image.asset('assets/logo.png'),
+          child: const FestiveLogo(child: Image(image: AssetImage('assets/logo.png'))),
         ),
       ]),
 

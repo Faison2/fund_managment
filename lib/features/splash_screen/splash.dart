@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../festive/festive_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../auth/login/view/login.dart';
 
@@ -182,7 +183,7 @@ class _SplashScreenState extends State<SplashScreen>
                   ],
                 ),
                 padding: const EdgeInsets.all(16),
-                child: Image.asset("assets/logo.png"),
+                child: const FestiveLogo(child: Image(image: AssetImage("assets/logo.png"))),
               ),
 
               // ── Page view ────────────────────────────────────────────
