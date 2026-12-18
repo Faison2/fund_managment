@@ -62,6 +62,14 @@ class LoginRepository {
           'message': 'Server error (${response.statusCode})',
         };
       }
+    } on StateError catch (e) {
+      // Missing --dart-define (API_PASSWORD / NIDA_API_KEY): the credential
+      // getters throw before any request is sent. Surface that instead of
+      // blaming the network — the two look identical to the user otherwise.
+      return {
+        'success': false,
+        'message': 'App is misconfigured: ${e.message}',
+      };
     } catch (e) {
       return {
         'success': false,

@@ -709,6 +709,10 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
       } else {
         _showNidaError('Server error: ${res.statusCode}');
       }
+    } on StateError catch (e) {
+      // Missing --dart-define=NIDA_API_KEY — the credential getter throws
+      // before the request goes out. Don't report it as a network fault.
+      _showNidaError('App is misconfigured: ${e.message}');
     } catch (e) {
       _showNidaError('Network error. Please check your connection.');
     }
@@ -777,6 +781,10 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
       } else {
         _showNidaError('Server error: ${res.statusCode}');
       }
+    } on StateError catch (e) {
+      // Missing --dart-define=NIDA_API_KEY — the credential getter throws
+      // before the request goes out. Don't report it as a network fault.
+      _showNidaError('App is misconfigured: ${e.message}');
     } catch (e) {
       _showNidaError('Network error. Please check your connection.');
     }

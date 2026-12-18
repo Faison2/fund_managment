@@ -14,9 +14,18 @@ class EnvironmentConfig {
     Environment.production: 'User2',
   };
 
+  // Baked-in default so a plain `flutter run` / IDE launch works without any
+  // --dart-define. Passing --dart-define=API_PASSWORD=... still overrides it.
+  // TODO(security): this ships readable inside the APK — move it behind a
+  // backend proxy, or return to define-only once the build pipeline supplies
+  // the value on every build (debug, profile and release).
+  static const String _defaultApiPassword = 'CBZ1234#2';
+
   static const Map<Environment, String> apiPasswords = {
-    Environment.uat: String.fromEnvironment('API_PASSWORD'),
-    Environment.production: String.fromEnvironment('API_PASSWORD'),
+    Environment.uat:
+        String.fromEnvironment('API_PASSWORD', defaultValue: _defaultApiPassword),
+    Environment.production:
+        String.fromEnvironment('API_PASSWORD', defaultValue: _defaultApiPassword),
   };
 
   // ✅ NIDA — doc only provides a single (prod) host and key, mislabeled "UAT"

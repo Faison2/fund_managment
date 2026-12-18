@@ -143,6 +143,7 @@ class MinorFundSummary {
   final String fundType;      // e.g. "LIQUID FUND"
   final bool active;
   final double? totalPortfolio; // null => treated as 0.00
+  final double units;         // investorUnits held by the minor in this fund
 
   const MinorFundSummary({
     required this.fundCode,
@@ -150,7 +151,23 @@ class MinorFundSummary {
     required this.fundType,
     this.active = true,
     this.totalPortfolio,
+    this.units = 0.0,
   });
+
+  /// Maps one entry of POST /GetFundsDetailed -> data.funds, the same payload
+  /// the portfolio screen consumes.
+  factory MinorFundSummary.fromFundsDetailed(Map<String, dynamic> j) {
+    final status = (j['status'] ?? '').toString();
+    return MinorFundSummary(
+      fundCode: (j['fundCode'] ?? '').toString(),
+      fundName: (j['fundName'] ?? '').toString(),
+      fundType: (j['description'] ?? '').toString(),
+      active: status.toLowerCase() == 'active',
+      totalPortfolio:
+          double.tryParse(j['portfolioValue']?.toString() ?? '0') ?? 0.0,
+      units: double.tryParse(j['investorUnits']?.toString() ?? '0') ?? 0.0,
+    );
+  }
 }
 
 class MinorTransaction {
@@ -241,6 +258,77 @@ class MinorAccountsRepository {
           'message': 'Server error (${response.statusCode})',
         };
       }
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Network error. Please check your connection.',
+      };
+    }
+  }
+
+  /// Per-fund holdings (units + portfolio value) for a single minor.
+  /// Uses the same endpoint as the guardian's own portfolio screen, but with
+  /// the minor's CDS number so the figures belong to the minor's account.
+  Future<Map<String, dynamic>> getFundHoldings({
+    required String cdsNumber,
+  }) async {
+    try {
+      if (cdsNumber.isEmpty) {
+        return {
+          'success': false,
+          'message': 'Could not find this account number.',
+        };
+      }
+
+      final ioClient = HttpClient()
+        ..badCertificateCallback = (cert, host, port) => true;
+      final client = IOClient(ioClient);
+
+      final response = await client
+          .post(
+            Uri.parse('$cSharpApi/GetFundsDetailed'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: json.encode({
+              'APIUsername': apiUsername,
+              'APIPassword': apiPassword,
+              'cdsNumber': cdsNumber,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      client.close();
+
+      if (response.statusCode == 200) {
+        final responseData =
+            json.decode(response.body) as Map<String, dynamic>;
+
+        if (responseData['status'] == 'success') {
+          final data = responseData['data'] as Map<String, dynamic>? ?? {};
+          final rawFunds = data['funds'] as List<dynamic>? ?? [];
+          final funds = rawFunds
+              .map((e) => MinorFundSummary.fromFundsDetailed(
+                  Map<String, dynamic>.from(e as Map)))
+              .toList();
+
+          return {
+            'success': true,
+            'funds': funds,
+          };
+        }
+
+        return {
+          'success': false,
+          'message': responseData['statusDesc'] ?? 'Unknown error',
+        };
+      }
+
+      return {
+        'success': false,
+        'message': 'Server error (${response.statusCode})',
+      };
     } catch (e) {
       return {
         'success': false,
@@ -444,6 +532,38 @@ class MinorDashboardScreen extends StatefulWidget {
 class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
   bool _balanceHidden = false;
 
+  // Per-fund holdings for this minor (units + portfolio value).
+  List<MinorFundSummary> _funds = const [];
+  bool _loadingFunds = true;
+  String _fundsError = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFundHoldings();
+  }
+
+  Future<void> _loadFundHoldings() async {
+    setState(() {
+      _loadingFunds = true;
+      _fundsError = '';
+    });
+
+    final result = await MinorAccountsRepository()
+        .getFundHoldings(cdsNumber: widget.minor.cdsNumber);
+
+    if (!mounted) return;
+
+    setState(() {
+      _loadingFunds = false;
+      if (result['success'] == true) {
+        _funds = (result['funds'] as List).cast<MinorFundSummary>();
+      } else {
+        _fundsError = (result['message'] ?? '').toString();
+      }
+    });
+  }
+
   bool get _dark => context.watch<ThemeProvider>().isDark;
   bool get _sw   => context.watch<LocaleProvider>().isSwahili;
 
@@ -452,11 +572,32 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
   Color get _txtSec      => _dark ? _TSL.white.withOpacity(0.6) : _TSL.grey;
   Color get _cardBg      => _dark ? const Color(0xFF1B2321) : _TSL.white;
 
-  String _fmt(double v) => v.toStringAsFixed(2);
+  String _fmt(double v) {
+    final parts = v.toStringAsFixed(2).split('.');
+    final whole = parts[0].replaceAllMapped(
+        RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+    return '$whole.${parts[1]}';
+  }
 
-  /// Currently returns 0.00 by default until a real fund/portfolio balance
-  /// endpoint exists for minor accounts — always shown as "Total Investment".
-  double get _totalInvestment => widget.fund?.totalPortfolio ?? 0.0;
+  /// Funds the minor actually holds units in — what the per-fund Total Units
+  /// breakdown lists.
+  List<MinorFundSummary> get _heldFunds =>
+      _funds.where((f) => f.units > 0).toList(growable: false);
+
+  /// Units held across every fund — the headline figure on the fund card.
+  double get _totalUnits =>
+      _funds.fold(0.0, (sum, f) => sum + f.units);
+
+  /// Fund shown on the summary card: an explicitly passed fund wins, otherwise
+  /// the minor's largest holding, otherwise the first fund returned.
+  MinorFundSummary? get _primaryFund {
+    if (widget.fund != null) return widget.fund;
+    if (_funds.isEmpty) return null;
+    final held = _heldFunds;
+    if (held.isEmpty) return _funds.first;
+    final sorted = [...held]..sort((a, b) => b.units.compareTo(a.units));
+    return sorted.first;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -497,6 +638,10 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
               _buildTransactionsHeader(),
               const SizedBox(height: 14),
               _buildTransactionsPanel(),
+              const SizedBox(height: 26),
+              _buildTotalUnitsHeader(),
+              const SizedBox(height: 14),
+              _buildTotalUnitsPanel(),
             ],
           ),
         ),
@@ -720,11 +865,11 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
   }
 
   // ── Fund summary card ──────────────────────────────────────────────────
-  // Always shows "Total Investment" (defaults to 0.00 until a real balance
-  // endpoint exists for minor accounts). Layered decorative background for
+  // Headline figure is "Total Units" — the units the minor holds across all
+  // of their funds (not a TZS amount). Layered decorative background for
   // a more premium, fintech-app feel.
   Widget _buildFundCard() {
-    final f = widget.fund;
+    final f = _primaryFund;
     final fundName = (f?.fundName.isNotEmpty ?? false)
         ? f!.fundName
         : (_sw ? 'Akaunti ya Uwekezaji' : 'Investment Account');
@@ -901,7 +1046,7 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    _sw ? 'Jumla ya Uwekezaji' : 'Total Investment',
+                    _sw ? 'Jumla ya Vitengo' : 'Total Units',
                     style: TextStyle(
                       color: _TSL.white.withOpacity(0.75),
                       fontSize: 11,
@@ -910,32 +1055,32 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        'TZS ',
-                        style: TextStyle(
-                          color: _TSL.white.withOpacity(0.7),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        child: Text(
-                          _balanceHidden ? '••••••' : _fmt(_totalInvestment),
-                          key: ValueKey(_balanceHidden),
-                          style: const TextStyle(
-                            color: _TSL.white,
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.2,
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: _loadingFunds
+                        ? const Padding(
+                            key: ValueKey('units-loading'),
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(_TSL.white),
+                              ),
+                            ),
+                          )
+                        : Text(
+                            _balanceHidden ? '••••••' : _fmt(_totalUnits),
+                            key: ValueKey('units-$_balanceHidden'),
+                            style: const TextStyle(
+                              color: _TSL.white,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.2,
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
@@ -1217,6 +1362,244 @@ class _MinorDashboardScreenState extends State<MinorDashboardScreen> {
       children: widget.transactions
           .map((t) => _transactionTile(t))
           .toList(growable: false),
+    );
+  }
+
+  // ── Total Units header ─────────────────────────────────────────────────
+  Widget _buildTotalUnitsHeader() {
+    return Row(
+      children: [
+        Text(
+          _sw ? 'Jumla ya Vitengo' : 'Total Units',
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            color: _txtPrim,
+          ),
+        ),
+        const Spacer(),
+        if (!_loadingFunds)
+          InkWell(
+            onTap: _loadFundHoldings,
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.all(6.0),
+              child: Icon(Icons.refresh_rounded, size: 19, color: _TSL.teal),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ── Total Units panel — units held per fund, plus the overall total ────
+  Widget _buildTotalUnitsPanel() {
+    Widget shell(Widget child) => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: _cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: _dark
+                  ? _TSL.white.withOpacity(0.07)
+                  : _TSL.grey.withOpacity(0.15),
+            ),
+          ),
+          child: child,
+        );
+
+    if (_loadingFunds) {
+      return shell(
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                valueColor: AlwaysStoppedAnimation<Color>(_TSL.teal),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_fundsError.isNotEmpty) {
+      return shell(
+        Column(
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 34, color: _txtSec),
+            const SizedBox(height: 12),
+            Text(
+              _fundsError,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: _txtSec),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _loadFundHoldings,
+              child: Text(
+                _sw ? 'Jaribu tena' : 'Retry',
+                style: const TextStyle(
+                  color: _TSL.teal,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final held = _heldFunds;
+
+    if (held.isEmpty) {
+      return shell(
+        Column(
+          children: [
+            Icon(Icons.pie_chart_outline_rounded,
+                size: 38, color: _txtSec.withOpacity(0.4)),
+            const SizedBox(height: 12),
+            Text(
+              _sw ? 'Hakuna vitengo bado' : 'No units yet',
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w500,
+                color: _txtSec,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return shell(
+      Column(
+        children: [
+          for (var i = 0; i < held.length; i++) ...[
+            _fundUnitsRow(held[i]),
+            if (i != held.length - 1) ...[
+              const SizedBox(height: 14),
+              Container(
+                height: 1,
+                color: _dark
+                    ? _TSL.white.withOpacity(0.06)
+                    : _TSL.grey.withOpacity(0.14),
+              ),
+              const SizedBox(height: 14),
+            ],
+          ],
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: _TSL.teal.withOpacity(_dark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  _sw ? 'Jumla ya Vitengo' : 'Total Units',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: _txtPrim,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  _balanceHidden ? '••••••' : _fmt(_totalUnits),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _TSL.teal,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── One fund's units line ──────────────────────────────────────────────
+  Widget _fundUnitsRow(MinorFundSummary f) {
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _TSL.blue.withOpacity(_dark ? 0.18 : 0.12),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Text(
+            f.fundCode.isEmpty ? '—' : f.fundCode,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: _TSL.blue,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                f.fundName.isEmpty
+                    ? (_sw ? 'Mfuko' : 'Fund')
+                    : f.fundName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: _txtPrim,
+                ),
+              ),
+              if (f.fundType.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  f.fundType,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: _txtSec),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              _sw ? 'VITENGO' : 'UNITS',
+              style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: _txtSec,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              _balanceHidden ? '••••' : _fmt(f.units),
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: _txtPrim,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
