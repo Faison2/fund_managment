@@ -8,6 +8,7 @@ import 'package:tsl/constants/secure_storage.dart';
 import 'package:tsl/constants/constants.dart';
 import 'package:tsl/constants/password_policy.dart';
 import 'package:tsl/constants/app_logger.dart';
+import 'package:tsl/services/api_client.dart';
 
 import '../accounts/api_service/bank_controller.dart';
 import '../auth/login/view/login.dart';
@@ -125,13 +126,9 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   // ── API constants ──────────────────────────────────────────────────────────
   final BankController _bankController = BankController();
 
-  // ✅ FIXED: Use the correct production URL directly
-  final String _apiUrl =
-      "https://portalprod.tsl.co.tz/FMSAPI/Home/CreateAccount";
-  final String _getBanksUrl = "$cSharpApi/GetBanks";
-  final String _getFundsUrl = "$cSharpApi/GetFunds";
-  final String _createSubAccountsUrl =
-      "https://portaluat.tsl.co.tz/FMSAPI/Home/CreateSubAccounts";
+  // Endpoints are resolved by ApiClient against the configured environment, so
+  // they are no longer hardcoded here. (CreateSubAccounts used to point at UAT
+  // even in production builds.)
 
   // ✅ FIXED: NIDA base URL + API key now come from EnvironmentConfig via
   // constants.dart (`nidaApi`, `nidaApiKey`) instead of being hardcoded here.
@@ -912,10 +909,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   Future<void> _loadBanks() async {
     setState(() => _bankController.isLoading = true);
     try {
-      await _bankController.loadBanks(
-          apiUrl: _getBanksUrl,
-          username: apiUsername,
-          password: apiPassword);
+      await _bankController.loadBanks();
       setState(() {});
     } catch (_) {
       _showSnackBar('Failed to load banks. Please try again.');
@@ -927,14 +921,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
   Future<void> _loadFunds() async {
     setState(() => _isLoadingFunds = true);
     try {
-      final res = await http.post(
-        Uri.parse(_getFundsUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'APIUsername': apiUsername,
-          'APIPassword': apiPassword,
-        }),
-      );
+      final res = await ApiClient.post('Home/GetFunds');
       if (res.statusCode == 200) {
         final data = json.decode(res.body);
         if (data['status'] == 'success' && data['data'] != null) {
@@ -1353,9 +1340,9 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
     if (_selectedFund == null) return;
 
     try {
+      // `cdsNo` is this endpoint's account field — the token does not name the
+      // account, so it must stay in the body.
       final subBody = {
-        'APIUsername': apiUsername,
-        'APIPassword': apiPassword,
         'cdsNo': cdsNo,
         'SubAccountsList': [
           {
@@ -1365,10 +1352,9 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
         ],
       };
 
-      final res = await http.post(
-        Uri.parse(_createSubAccountsUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode(subBody),
+      final res = await ApiClient.post(
+        'Home/CreateSubAccounts',
+        body: subBody,
       );
 
       if (res.statusCode == 200) {
@@ -1410,10 +1396,6 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
       }
 
       final body = {
-        // ── Auth ────────────────────────────────────────────────────────
-        'APIUsername': apiUsername,
-        'APIPassword': apiPassword,
-
         // ── Account basics ──────────────────────────────────────────────
         'AccountType': _selectedAccountType,
         'Title': _titleController.text,
@@ -1488,11 +1470,7 @@ class _IndividualAccountScreenState extends State<IndividualAccountScreen>
 
       AppLogger.info('Submitting account creation');
 
-      final res = await http.post(
-        Uri.parse(_apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode(body),
-      );
+      final res = await ApiClient.post('Home/CreateAccount', body: body);
 
       AppLogger.info('Response status: ${res.statusCode}');
       AppLogger.debug('Response body: ${res.body}');

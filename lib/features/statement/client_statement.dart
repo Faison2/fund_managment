@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,7 +9,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
-import '../../constants/constants.dart';
+import 'package:tsl/services/api_client.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
 import '../funds/model/model.dart';
@@ -192,14 +191,11 @@ class _ClientStatementPageState extends State<ClientStatementPage>
     if (_cdsNumber.isEmpty) return;
     setState(() => _loadingDetails = true);
     try {
-      final response = await http.post(
-        Uri.parse('$cSharpApi/GetFundsDetailed'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername, 'APIPassword': apiPassword,
-          'cdsNumber': _cdsNumber,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/GetFundsDetailed',
+        body: {'cdsNumber': _cdsNumber},
+        timeout: const Duration(seconds: 15),
+      );
       final data = jsonDecode(response.body);
       if (response.statusCode == 200 && data['status'] == 'success') {
         final fundsJson = (data['data']['funds'] as List<dynamic>?) ?? [];
@@ -228,14 +224,14 @@ class _ClientStatementPageState extends State<ClientStatementPage>
     setState(() { _loadingTxns = true; _txnsError = null; _hasFetched = false; });
     _listCtrl.reset();
     try {
-      final response = await http.post(
-        Uri.parse('$cSharpApi/GetTransactions'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername, 'APIPassword': apiPassword,
-          'cdsNumber': _cdsNumber, 'Fund': _selectedFund!.fundingName ?? '',
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/GetTransactions',
+        body: {
+          'cdsNumber': _cdsNumber,
+          'Fund': _selectedFund!.fundingName ?? '',
+        },
+        timeout: const Duration(seconds: 15),
+      );
       final data = jsonDecode(response.body);
       if (response.statusCode == 200 && data['status'] == 'success') {
         final raw = (data['data']['trans'] as List<dynamic>?) ?? [];

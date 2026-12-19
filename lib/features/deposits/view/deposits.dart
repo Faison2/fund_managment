@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/services/api_client.dart';
 
-import '../../../constants/constants.dart';
 import '../../funds/model/model.dart';
 import '../../funds/repository/repository.dart';
 import '../../../provider/locale_provider.dart';
@@ -243,11 +242,11 @@ class _DepositPageState extends State<DepositPage> {
     }
     try {
       setState(() { _isLoadingUser = true; _userError = ''; });
-      final res = await http.post(
-        Uri.parse('$cSharpApi/UserBasicDetails'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'CDSNumber': _cdsNumber}),
-      ).timeout(const Duration(seconds: 12));
+      final res = await ApiClient.post(
+        'Home/UserBasicDetails',
+        body: {'CDSNumber': _cdsNumber},
+        timeout: const Duration(seconds: 12),
+      );
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && body['status'] == 'success') {
         final d = Map<String, dynamic>.from(body['data'] as Map);
@@ -316,17 +315,15 @@ class _DepositPageState extends State<DepositPage> {
 
     setState(() => _isSubmitting = true);
     try {
-      final res = await http.post(
-        Uri.parse('$cSharpApi/Deposit'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername':    apiUsername, 'APIPassword': apiPassword,
-          'cdsNumber':      _cdsNumber,
-          'PhoneNumber':    _mobileController.text.trim(),
-          'Fund':           _selectedFund!.fundingName ?? '',
-          'Amount':         _amountController.text,
+      final res = await ApiClient.post(
+        'Home/Deposit',
+        body: {
+          'cdsNumber': _cdsNumber,
+          'PhoneNumber': _mobileController.text.trim(),
+          'Fund': _selectedFund!.fundingName ?? '',
+          'Amount': _amountController.text,
           'WalletProvider': _selectedNetwork!.code,
-        }),
+        },
       );
       final data = jsonDecode(res.body);
       if (res.statusCode == 200 && data['status'] == 'success') {

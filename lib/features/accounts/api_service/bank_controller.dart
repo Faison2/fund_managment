@@ -1,5 +1,7 @@
-import 'package:http/http.dart' as http;
 import 'dart:convert';
+
+import 'package:tsl/constants/app_logger.dart';
+import 'package:tsl/services/api_client.dart';
 
 class Bank {
   final String bankName;
@@ -22,35 +24,19 @@ class BankController {
   String? selectedBank;
   bool isLoading = false;
 
-  Future<void> loadBanks({
-    required String apiUrl,
-    required String username,
-    required String password,
-  }) async {
+  Future<void> loadBanks() async {
     isLoading = true;
 
     try {
-      final response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: json.encode({
-          "APIUsername": username,
-          "APIPassword": password,
-        }),
-      );
+      final response = await ApiClient.post('Home/GetBanks');
 
-      print('Response status code: ${response.statusCode}');
-      print('Response body: ${response.body}');
+      AppLogger.debug('GetBanks HTTP ${response.statusCode}');
 
       if (response.statusCode == 200) {
         final responseData = json.decode(response.body);
-        print('Parsed response data: $responseData');
 
         if (responseData is Map<String, dynamic>) {
           final status = responseData['status'];
-          print('API Status: $status');
 
           // Handle string status "success" instead of integer 200
           if (status == "success" || status == 200) {
@@ -58,7 +44,7 @@ class BankController {
               banks = (responseData['data'] as List)
                   .map((bankJson) => Bank.fromJson(bankJson))
                   .toList();
-              print('Successfully loaded ${banks.length} banks');
+              AppLogger.info('Loaded ${banks.length} banks');
 
               // Clear any previously selected bank that might not exist in new list
               if (selectedBank != null && !banks.any((bank) => bank.bankName == selectedBank)) {
@@ -78,7 +64,7 @@ class BankController {
         throw Exception('HTTP Error: ${response.statusCode} - ${response.body}');
       }
     } catch (e) {
-      print('Error in loadBanks: $e');
+      AppLogger.error('Error in loadBanks', e);
       rethrow;
     } finally {
       isLoading = false;

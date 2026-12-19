@@ -1,11 +1,8 @@
-import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:provider/provider.dart';
-import 'package:tsl/constants/constants.dart';
 import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/services/api_client.dart';
 
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
@@ -187,7 +184,7 @@ class MinorTransaction {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// REPOSITORY — same HttpClient/IOClient pattern as LoginRepository
+// REPOSITORY — all calls go through ApiClient, which carries the login token
 // ════════════════════════════════════════════════════════════════════════
 class MinorAccountsRepository {
   Future<Map<String, dynamic>> getLinkedMinors({
@@ -209,27 +206,10 @@ class MinorAccountsRepository {
         };
       }
 
-      final requestBody = {
-        'APIUsername': apiUsername,
-        'APIPassword': apiPassword,
-        'cdsNumber': resolvedCds,
-      };
-
-      final ioClient = HttpClient()
-        ..badCertificateCallback = (cert, host, port) => true;
-      final client = IOClient(ioClient);
-
-      final response = await client.post(
-        Uri.parse(
-            'https://portalprod.tsl.co.tz/FMSAPI/MinorAccounts/GetLinkedMinors'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: json.encode(requestBody),
+      final response = await ApiClient.post(
+        'MinorAccounts/GetLinkedMinors',
+        body: {'cdsNumber': resolvedCds},
       );
-
-      client.close();
 
       if (response.statusCode == 200) {
         final responseData =
@@ -280,26 +260,11 @@ class MinorAccountsRepository {
         };
       }
 
-      final ioClient = HttpClient()
-        ..badCertificateCallback = (cert, host, port) => true;
-      final client = IOClient(ioClient);
-
-      final response = await client
-          .post(
-            Uri.parse('$cSharpApi/GetFundsDetailed'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: json.encode({
-              'APIUsername': apiUsername,
-              'APIPassword': apiPassword,
-              'cdsNumber': cdsNumber,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      client.close();
+      final response = await ApiClient.post(
+        'Home/GetFundsDetailed',
+        body: {'cdsNumber': cdsNumber},
+        timeout: const Duration(seconds: 15),
+      );
 
       if (response.statusCode == 200) {
         final responseData =

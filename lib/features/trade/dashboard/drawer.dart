@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:tsl/constants/secure_storage.dart';
-import '../../../constants/constants.dart';
+import 'package:tsl/services/api_client.dart';
 import '../market_watch/market_watch.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -112,8 +111,6 @@ class _TradeDrawerState extends State<TradeDrawer>
   bool   _loadingUser = true;
   bool   _shimmerTick = false;
 
-  static final _apiUrl = '$cSharpApi/UserBasicDetails';
-
   @override
   void initState() {
     super.initState();
@@ -145,14 +142,11 @@ class _TradeDrawerState extends State<TradeDrawer>
         return;
       }
 
-      final response = await http.post(
-        Uri.parse(_apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept':       'application/json',
-        },
-        body: jsonEncode({'CDSNumber': cds}),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/UserBasicDetails',
+        body: {'CDSNumber': cds},
+        timeout: const Duration(seconds: 15),
+      );
 
       if (!mounted) return;
 

@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/services/api_client.dart';
 
-import '../../../constants/constants.dart';
 import '../../funds/model/model.dart';
 import '../../funds/repository/repository.dart';
 import '../../../provider/locale_provider.dart';
@@ -238,13 +237,12 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
       _availableUnits   = null;
     });
     try {
-      final res = await http.post(
-        Uri.parse('$cSharpApi/GetAvailableBalance'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername, 'APIPassword': apiPassword,
-          'cdsNumber': _cdsNumber, 'Fund': _selectedFund!.fundingName ?? '',
-        }),
+      final res = await ApiClient.post(
+        'Home/GetAvailableBalance',
+        body: {
+          'cdsNumber': _cdsNumber,
+          'Fund': _selectedFund!.fundingName ?? '',
+        },
       );
       final data = jsonDecode(res.body);
       if (res.statusCode == 200 && data['status'] == 'success') {
@@ -274,19 +272,17 @@ class _WithdrawalPageState extends State<WithdrawalPage> {
 
     setState(() => _isSubmitting = true);
     try {
-      final res = await http.post(
-        Uri.parse('$cSharpApi/Redeem'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername, 'APIPassword': apiPassword,
-          'cdsNumber':  _cdsNumber,
+      final res = await ApiClient.post(
+        'Home/Redeem',
+        body: {
+          'cdsNumber': _cdsNumber,
           'PhoneNumber': _phoneNumber,
-          'Fund':        _selectedFund!.fundingName ?? '',
-          'Amount':      _amountController.text,
+          'Fund': _selectedFund!.fundingName ?? '',
+          'Amount': _amountController.text,
           'WithdrawalReason': _selectedReasonIndex != null
               ? _reasonOptionsEn[_selectedReasonIndex!]
               : '',
-        }),
+        },
       );
       final data = jsonDecode(res.body);
       final String msg = data['statusDesc'] ?? 'No response from server';

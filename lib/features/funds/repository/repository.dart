@@ -1,23 +1,14 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:tsl/constants/constants.dart';
+
+import 'package:tsl/services/api_client.dart';
 
 import '../model/model.dart';
 import '../model/sub_account.dart';
 
 class FundsRepository {
   Future<List<Fund>> fetchFunds() async {
-    final url = "$cSharpApi/GetFunds";
-
     try {
-      final response = await http.post(
-        Uri.parse(url),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "APIUsername": apiUsername,
-          "APIPassword": apiPassword,
-        }),
-      );
+      final response = await ApiClient.post('Home/GetFunds');
 
       if (response.statusCode == 200) {
         final jsonData = jsonDecode(response.body);
@@ -50,18 +41,15 @@ class FundsRepository {
     required String cdsNo,
     required List<SubAccountEntry> subAccounts,
   }) async {
-    final url = "$cSharpApi/CreateSubAccounts";
-
     try {
-      final response = await http.post(
-        Uri.parse(url),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "APIUsername": apiUsername,
-          "APIPassword": apiPassword,
+      // `cdsNo` (not `cdsNumber`) is this endpoint's account field, and the
+      // token does not supply it — it must stay in the body.
+      final response = await ApiClient.post(
+        'Home/CreateSubAccounts',
+        body: {
           "cdsNo": cdsNo,
           "SubAccountsList": subAccounts.map((e) => e.toJson()).toList(),
-        }),
+        },
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {

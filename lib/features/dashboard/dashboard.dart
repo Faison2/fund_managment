@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import '../festive/festive_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:ui';
-import '../../constants/constants.dart';
 import '../../constants/secure_storage.dart';
 import '../funds/view/fund.dart';
 import '../portfolio/portfolio.dart';
@@ -16,6 +14,7 @@ import '../../provider/theme_provider.dart';
 import '../festive/festive_season.dart';
 import 'drawer.dart';
 import 'homescreen.dart';
+import 'package:tsl/services/api_client.dart';
 
 // ── TSL Brand colours ──────────────────────────────────────────────────────────
 class _TSL {
@@ -154,12 +153,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _fetchUserDetails(String cdsNumber) async {
     try {
       setState(() => _isLoadingUserData = true);
-      final response = await http.post(
-        Uri.parse('$cSharpApi/UserBasicDetails'),
-        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-        body: json.encode({'CDSNumber': cdsNumber}),
-      ).timeout(const Duration(seconds: 10),
-          onTimeout: () => throw Exception('Request timeout'));
+      final response = await ApiClient.post(
+        'Home/UserBasicDetails',
+        body: {'CDSNumber': cdsNumber},
+        timeout: const Duration(seconds: 10),
+      );
 
       if (response.statusCode == 200) {
         final responseData = json.decode(response.body) as Map<String, dynamic>;

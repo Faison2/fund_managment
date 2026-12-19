@@ -2,12 +2,11 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
 import 'package:tsl/features/trade/comingsoon.dart';
-import '../../constants/constants.dart';
+import 'package:tsl/services/api_client.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
 import '../deposits/view/deposits.dart';
@@ -268,15 +267,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     setState(() { _isLoadingFunds = true; _fundsError = null; });
     try {
       _cdsNumber = await SecureStorage.read('cdsNumber') ?? '';
-      final response = await http.post(
-        Uri.parse('$cSharpApi/GetFundsDetailed'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername,
-          'APIPassword': apiPassword,
-          'cdsNumber':   _cdsNumber,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/GetFundsDetailed',
+        body: {'cdsNumber': _cdsNumber},
+        timeout: const Duration(seconds: 15),
+      );
       final json = jsonDecode(response.body);
       if (response.statusCode == 200 && json['status'] == 'success') {
         final data           = json['data'];
@@ -303,16 +298,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> _fetchFundTransactions(String fundName) async {
     setState(() { _isLoadingFundTxns = true; });
     try {
-      final response = await http.post(
-        Uri.parse('$cSharpApi/GetTransactions'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername,
-          'APIPassword': apiPassword,
-          'cdsNumber':   _cdsNumber,
-          'Fund':        fundName,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/GetTransactions',
+        body: {'cdsNumber': _cdsNumber, 'Fund': fundName},
+        timeout: const Duration(seconds: 15),
+      );
       final data = jsonDecode(response.body);
       if (response.statusCode == 200 && data['status'] == 'success') {
         final List<dynamic> raw = (data['data']['trans'] as List<dynamic>?) ?? [];
@@ -353,21 +343,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     setState(() { _isLoadingSMA = true; _isLoadingSMATxns = true; });
     try {
       final results = await Future.wait([
-        http.post(Uri.parse('$cSharpApi/GetSMAPortfolios'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'APIUsername': apiUsername, 'APIPassword': apiPassword,
-            'cdsNumber': _cdsNumber}),
-        ).timeout(const Duration(seconds: 15)),
-        http.post(Uri.parse('$cSharpApi/GetSMAInvestments'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'APIUsername': apiUsername, 'APIPassword': apiPassword,
-            'cdsNumber': _cdsNumber}),
-        ).timeout(const Duration(seconds: 15)),
-        http.post(Uri.parse('$cSharpApi/GetSMACashTransactions'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'APIUsername': apiUsername, 'APIPassword': apiPassword,
-            'cdsNumber': _cdsNumber}),
-        ).timeout(const Duration(seconds: 15)),
+        ApiClient.post('Home/GetSMAPortfolios',
+            body: {'cdsNumber': _cdsNumber},
+            timeout: const Duration(seconds: 15)),
+        ApiClient.post('Home/GetSMAInvestments',
+            body: {'cdsNumber': _cdsNumber},
+            timeout: const Duration(seconds: 15)),
+        ApiClient.post('Home/GetSMACashTransactions',
+            body: {'cdsNumber': _cdsNumber},
+            timeout: const Duration(seconds: 15)),
       ]);
 
       if (results[0].statusCode == 200) {

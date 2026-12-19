@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
-import '../../../constants/constants.dart';
 import '../login/view/login.dart';
+import 'package:tsl/services/api_client.dart';
 
 // ── TSL Brand colours ──────────────────────────────────────────────────────
 class _TSL {
@@ -25,8 +24,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final TextEditingController _emailController = TextEditingController();
   bool _isLoading = false;
 
-  static final String _requestResetUrl = '$cSharpApi/RequestReset';
-
   Future<void> _sendOTP() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) {
@@ -37,14 +34,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse(_requestResetUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername,
-          'APIPassword': apiPassword,
-          'Email': email,
-        }),
+      // Password reset runs before there is a token, so ApiClient sends
+      // APIUsername/APIPassword for it.
+      final response = await ApiClient.post(
+        'Home/RequestReset',
+        body: {'Email': email},
       );
 
       final data = jsonDecode(response.body);
@@ -57,8 +51,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             MaterialPageRoute(
               builder: (_) => _ResetPasswordScreen(
                 email: _emailController.text.trim(),
-                apiUsername: apiUsername,
-                apiPassword: apiPassword,
               ),
             ),
           );
@@ -270,15 +262,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
 class _ResetPasswordScreen extends StatefulWidget {
   final String email;
-  final String apiUsername;
-  final String apiPassword;
-
-  static final String _confirmResetUrl = '$cSharpApi/ConfirmReset';
 
   const _ResetPasswordScreen({
     required this.email,
-    required this.apiUsername,
-    required this.apiPassword,
   });
 
   @override
@@ -298,14 +284,9 @@ class _ResetPasswordScreenState extends State<_ResetPasswordScreen> {
   Future<void> _resendOTP() async {
     _showSnackBar('Resending OTP…');
     try {
-      final response = await http.post(
-        Uri.parse('$cSharpApi/RequestReset'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': widget.apiUsername,
-          'APIPassword': widget.apiPassword,
-          'Email': widget.email,
-        }),
+      final response = await ApiClient.post(
+        'Home/RequestReset',
+        body: {'Email': widget.email},
       );
       final data = jsonDecode(response.body);
       final status = (data['status'] as String? ?? '').toLowerCase();
@@ -343,16 +324,13 @@ class _ResetPasswordScreenState extends State<_ResetPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse(_ResetPasswordScreen._confirmResetUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': widget.apiUsername,
-          'APIPassword': widget.apiPassword,
+      final response = await ApiClient.post(
+        'Home/ConfirmReset',
+        body: {
           'Email': widget.email,
           'Otp': otp,
           'NewPassword': newPwd,
-        }),
+        },
       );
 
       final data = jsonDecode(response.body);

@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:provider/provider.dart';
-import '../../constants/constants.dart';
 import '../../constants/secure_storage.dart';
 import '../../constants/password_policy.dart';
 import '../../constants/app_logger.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
+import 'package:tsl/services/api_client.dart';
 
 // ── TSL Brand colours ──────────────────────────────────────────────────────────
 class TSLColors {
@@ -265,10 +264,10 @@ class _ProfileScreenState extends State<ProfileScreen>
         return;
       }
 
-      final url = Uri.parse('$cSharpApi/UserBasicDetails');
-      final response = await http.post(url,
-          headers: {'Content-Type': 'application/json'},
-          body: json.encode({'CDSNumber': cdsNumber}));
+      final response = await ApiClient.post(
+        'Home/UserBasicDetails',
+        body: {'CDSNumber': cdsNumber},
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -442,16 +441,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                 return;
               }
 
-              final url = Uri.parse('$cSharpApi/ChangePassword');
-              final response = await http.post(url,
-                  headers: {'Content-Type': 'application/json'},
-                  body: json.encode({
-                    'APIUsername':     apiUsername,
-                    'APIPassword':     apiPassword,
-                    'Email':           userEmail,
-                    'CurrentPassword': current,
-                    'NewPassword':     newPw,
-                  }));
+              final response = await ApiClient.post(
+                'Home/ChangePassword',
+                body: {
+                  'Email': userEmail,
+                  'CurrentPassword': current,
+                  'NewPassword': newPw,
+                },
+              );
 
               final data       = json.decode(response.body);
               final statusDesc = data['statusDesc'] ?? 'Unknown response';

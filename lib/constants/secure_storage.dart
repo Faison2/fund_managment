@@ -15,6 +15,9 @@ class SecureStorage {
     'cds_number', 'user_first_name', 'user_surname',
     'user_phone', 'user_bank', 'user_accountNo', 'user_accountName',
     'user_branch',
+    // FMS API login token (JWT) — short-lived, replaces sending APIPassword
+    // on every call. Cleared on logout by SecureStorage.clear().
+    'api_access_token', 'api_token_expires_at',
   };
   static const _migrationKey = '_migration_done';
 

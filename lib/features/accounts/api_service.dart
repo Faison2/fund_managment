@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:tsl/constants/constants.dart';
+
+import 'package:tsl/services/api_client.dart';
 
 class ApiService {
-  static final String _createAccountUrl = '$cSharpApi/CreateAccount';
-
   /// Create an Individual Account.
   /// All fields now match the live API body exactly.
   static Future<Map<String, dynamic>> createIndividualAccount({
@@ -52,12 +50,9 @@ class ApiService {
     String charge = '0',
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse(_createAccountUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          "APIUsername": apiUsername,
-          "APIPassword": apiPassword,
+      final response = await ApiClient.post(
+        'Home/CreateAccount',
+        body: {
           "AccountType": "Individual",
           "Title": title,
           "JointName": "",
@@ -97,11 +92,11 @@ class ApiService {
           "InvestmentPeriod": investmentPeriod,
           "RiskTolerance": riskTolerance,
           "Charge": charge,
-        }),
+        },
       );
 
       if (response.statusCode == 200) {
-        final responseData = json.decode(response.body);
+        final responseData = jsonDecode(response.body);
         if (responseData['status'] == 200) {
           return {
             'success': true,

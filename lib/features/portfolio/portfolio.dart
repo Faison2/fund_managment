@@ -1,10 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
-import '../../constants/constants.dart';
+import 'package:tsl/services/api_client.dart';
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
 
@@ -183,15 +182,11 @@ class _PortfolioScreenState extends State<PortfolioScreen>
     try {
       _cdsNumber = await SecureStorage.read('cdsNumber') ?? '';
 
-      final response = await http.post(
-        Uri.parse('$cSharpApi/GetFundsDetailed'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'APIUsername': apiUsername,
-          'APIPassword': apiPassword,
-          'cdsNumber': _cdsNumber,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await ApiClient.post(
+        'Home/GetFundsDetailed',
+        body: {'cdsNumber': _cdsNumber},
+        timeout: const Duration(seconds: 15),
+      );
 
       final responseData = jsonDecode(response.body);
       if (response.statusCode == 200 && responseData['status'] == 'success') {

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tsl/constants/constants.dart';
 import 'package:tsl/constants/secure_storage.dart';
 import 'package:tsl/constants/password_policy.dart';
 import 'package:tsl/constants/app_logger.dart';
+import 'package:tsl/services/api_client.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -307,17 +306,16 @@ class _NewClientFlowState extends State<_NewClientFlow> {
       String phone = _phoneCtrl.text.trim();
       if (phone.startsWith('0')) phone = phone.substring(1);
 
-      final res = await http.post(
-        Uri.parse('$cSharpApi/UserSignUp'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          "APIUsername": apiUsername,
-          "APIPassword": apiPassword,
-          "Email":       _emailCtrl.text.trim(),
+      // Sign-up happens before there is a token, so this one still sends
+      // APIUsername/APIPassword (ApiClient adds them).
+      final res = await ApiClient.post(
+        'Home/UserSignUp',
+        body: {
+          "Email": _emailCtrl.text.trim(),
           "PhoneNumber": phone,
-          "Password":    _passCtrl.text,
-          "Source":      "MobileApp", // ✅ FIXED: was "Mobile"
-        }),
+          "Password": _passCtrl.text,
+          "Source": "MobileApp", // ✅ FIXED: was "Mobile"
+        },
       );
 
       setState(() => _isLoading = false);
@@ -904,10 +902,9 @@ class _ExistingClientFlowState extends State<_ExistingClientFlow> {
 
     setState(() => _validating = true);
     try {
-      final res = await http.post(
-        Uri.parse('$cSharpApi/UserBasicDetails'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({"CDSNumber": cds}),
+      final res = await ApiClient.post(
+        'Home/UserBasicDetails',
+        body: {"CDSNumber": cds},
       );
 
       setState(() => _validating = false);
@@ -1210,10 +1207,6 @@ class _ExistingClientFlowState extends State<_ExistingClientFlow> {
       }
 
       final payload = {
-        // ── Auth ──────────────────────────────────────────────────────────────
-        "APIUsername": apiUsername,
-        "APIPassword": apiPassword,
-
         // ── Account basics ────────────────────────────────────────────────────
         "AccountType":          "Individual",
         "Title":                _title,
@@ -1283,10 +1276,9 @@ class _ExistingClientFlowState extends State<_ExistingClientFlow> {
 
       AppLogger.info('Submitting existing client registration');
 
-      final res = await http.post(
-        Uri.parse('$cSharpApi/CreateAccountEXISTSING'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
+      final res = await ApiClient.post(
+        'Home/CreateAccountEXISTSING',
+        body: payload,
       );
 
       AppLogger.info('Response status: ${res.statusCode}');

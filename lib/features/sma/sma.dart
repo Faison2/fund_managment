@@ -1,14 +1,13 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/services/api_client.dart';
 
 import '../../provider/locale_provider.dart';
 import '../../provider/theme_provider.dart';
-import '../../constants/constants.dart';
 
 // ── TSL Brand colours ──────────────────────────────────────────────────────────
 class _TSL {
@@ -190,16 +189,12 @@ class _SMAPageState extends State<SMAPage>
       _cdsNumber = (await SecureStorage.read('cdsNumber')) ?? 'FC00318';
 
       final results = await Future.wait([
-        http.post(Uri.parse('$cSharpApi/GetSMAInvestments'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'APIUsername': apiUsername, 'APIPassword': apiPassword,
-            'cdsNumber': _cdsNumber}),
-        ).timeout(const Duration(seconds: 15)),
-        http.post(Uri.parse('$cSharpApi/GetSMACashTransactions'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'APIUsername': apiUsername, 'APIPassword': apiPassword,
-            'cdsNumber': _cdsNumber}),
-        ).timeout(const Duration(seconds: 15)),
+        ApiClient.post('Home/GetSMAInvestments',
+            body: {'cdsNumber': _cdsNumber},
+            timeout: const Duration(seconds: 15)),
+        ApiClient.post('Home/GetSMACashTransactions',
+            body: {'cdsNumber': _cdsNumber},
+            timeout: const Duration(seconds: 15)),
       ]);
 
       _SMAData? parsedInv;

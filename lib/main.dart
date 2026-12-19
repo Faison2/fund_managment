@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import 'package:tsl/constants/app_logger.dart';
+import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/features/auth/login/view/login.dart';
+import 'package:tsl/services/api_client.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -12,6 +17,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:tsl/provider/locale_provider.dart';
 import 'package:tsl/provider/theme_provider.dart';
 import 'firebase_options.dart'; // ← ADD THIS
+
+// ── Global navigator ──────────────────────────────────────────────────────────
+// Lets ApiClient bounce the user to the login screen when a 401 survives a
+// token refresh, without needing a BuildContext at the call site.
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 // ── Local notifications plugin instance ───────────────────────────────────────
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
@@ -184,6 +194,14 @@ void main() async {
     debugPrintStack(stackTrace: st);
   }
 
+  // The FMS API now issues a short-lived login token (see
+  // TSL_MOBILE_LOGIN_TOKEN.md). Mint one up front so the first call already
+  // carries it; sign-up and password reset need it too, and they run before
+  // the user has logged in. This is fire-and-forget — the server is still in
+  // Dual mode, so a failure just means calls fall back to the API password.
+  ApiClient.onSessionExpired = _returnToLogin;
+  unawaited(ApiClient.ensureToken());
+
   runApp(
     MultiProvider(
       providers: [
@@ -209,6 +227,19 @@ void main() async {
   });
 }
 
+// ── Session expiry ────────────────────────────────────────────────────────────
+// A 401 that survives a token refresh means the app cannot authenticate at all
+// any more. Clear the session and send the user back to the login screen.
+void _returnToLogin() {
+  final navigator = navigatorKey.currentState;
+  if (navigator == null) return;
+  SecureStorage.clear();
+  navigator.pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => LoginScreen()),
+    (route) => false,
+  );
+}
+
 // ── Root app widget ───────────────────────────────────────────────────────────
 class TSLApp extends StatelessWidget {
   const TSLApp({super.key});
@@ -231,6 +262,7 @@ class TSLApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      navigatorKey: navigatorKey,
       home: const InitialSplashScreen(),
       builder: (context, child) {
         SystemChrome.setPreferredOrientations([

@@ -315,6 +315,9 @@ class _AppDrawerState extends State<AppDrawer>
     if (shouldLogout == true) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
+      // The login token lives in secure storage, which prefs.clear() does not
+      // touch — drop it explicitly so the next user cannot reuse it.
+      await SecureStorage.clear();
       if (context.mounted) {
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => LoginScreen()),

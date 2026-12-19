@@ -1,10 +1,8 @@
-import 'dart:io';
-import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tsl/constants/constants.dart';
 import 'package:tsl/constants/secure_storage.dart';
+import 'package:tsl/services/api_client.dart';
 
 class LoginRepository {
   // ── Login ──────────────────────────────────────────────────────────────────
@@ -13,27 +11,15 @@ class LoginRepository {
     required String password,
   }) async {
     try {
-      final requestBody = {
-        'APIUsername': apiUsername,
-        'APIPassword': apiPassword,
-        'Username': username,
-        'Password': password,
-      };
-
-      final ioClient = HttpClient()
-        ..badCertificateCallback = (cert, host, port) => true;
-      final client = IOClient(ioClient);
-
-      final response = await client.post(
-        Uri.parse('$cSharpApi/Userlogin'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
+      // Userlogin runs before there is a token, so it still sends
+      // APIUsername/APIPassword — ApiClient adds them.
+      final response = await ApiClient.post(
+        'Home/Userlogin',
+        body: {
+          'Username': username,
+          'Password': password,
         },
-        body: json.encode(requestBody),
       );
-
-      client.close();
 
       if (response.statusCode == 200) {
         final responseData = json.decode(response.body) as Map<String, dynamic>;
@@ -42,6 +28,10 @@ class LoginRepository {
             responseData['statusDesc'] == 'Logged in') {
           final data = responseData['data'] as Map<String, dynamic>?;
           if (data != null) {
+            // Mint the API login token now so the first dashboard call already
+            // carries it. Failure here is non-fatal: Dual mode still accepts
+            // APIUsername/APIPassword.
+            await ApiClient.ensureToken();
             return {
               'success':       true,
               'cdsNumber':     data['CDSNumber']     as String? ?? '',
@@ -155,6 +145,7 @@ class LoginRepository {
       await SecureStorage.remove('accountStatus');
       await SecureStorage.remove('username');
       await SecureStorage.remove('userNIDA');
+      await ApiClient.clearToken();
       await prefs.setBool('isLoggedIn', false);
     } catch (e) {
       throw Exception('Error clearing user data: $e');

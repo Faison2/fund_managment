@@ -4,6 +4,14 @@ class EnvironmentConfig {
   static const Environment currentEnvironment = Environment.production;
   //static const Environment currentEnvironment = Environment.uat;
 
+  // Root of the FMS API. `Auth/Token` lives here, alongside `Home/...`, so the
+  // token endpoint cannot be reached from apiBaseUrls (which already ends in
+  // `/Home`).
+  static const Map<Environment, String> apiRootUrls = {
+    Environment.uat: 'https://portaluat.tsl.co.tz/FMSAPI',
+    Environment.production: 'https://portalprod.tsl.co.tz/FMSAPI',
+  };
+
   static const Map<Environment, String> apiBaseUrls = {
     Environment.uat: 'https://portaluat.tsl.co.tz/FMSAPI/Home',
     Environment.production: 'https://portalprod.tsl.co.tz/FMSAPI/Home',
@@ -39,6 +47,7 @@ class EnvironmentConfig {
     Environment.production: String.fromEnvironment('NIDA_API_KEY'),
   };
 
+  static String get apiRootUrl => apiRootUrls[currentEnvironment]!;
   static String get apiBaseUrl => apiBaseUrls[currentEnvironment]!;
   static String get apiUsername => apiUsernames[currentEnvironment]!;
   static String get apiPassword => _require(apiPasswords[currentEnvironment]!, 'API_PASSWORD');
